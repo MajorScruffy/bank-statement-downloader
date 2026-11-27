@@ -319,6 +319,59 @@ export async function getProfile(sessionId) {
 }
 
 /**
+ * Normalize a BMO account URL to its Statements tab.
+ * @param {string} href
+ * @returns {string}
+ */
+function withStatementsTab(href) {
+    const url = new URL(href, 'https://www1.bmo.com');
+    if (url.hostname.endsWith('bmo.com')) {
+        url.searchParams.set('tab', 'manage-statements');
+    }
+    url.hash = '';
+    return url.toString();
+}
+
+/**
+ * Find the bank page that shows statements for an account. BMO does not expose
+ * the account-details URL in the summary response, so prefer the current page
+ * when already on it, then any matching link on the accounts page.
+ * @param {string} accountName
+ * @param {string} accountMask
+ * @returns {string}
+ */
+function statementUrlFor(accountName, accountMask) {
+    try {
+        const currentHref = typeof window !== 'undefined' && window.location
+            ? window.location.href
+            : '';
+        if (currentHref.includes('/account-details/')) {
+            return withStatementsTab(currentHref);
+        }
+
+        if (typeof document !== 'undefined' && typeof document.querySelectorAll === 'function') {
+            const links = Array.from(document.querySelectorAll('a[href*="/account-details/"]'));
+            const digits = accountMask.replace(/\D/g, '').slice(-4);
+            const normalizedName = accountName.toLowerCase();
+
+            for (const candidate of links) {
+                const anchor = /** @type {{ href?: string, textContent?: string | null }} */ (candidate);
+                if (typeof anchor.href !== 'string') continue;
+
+                const text = (anchor.textContent || '').toLowerCase();
+                if ((digits && text.includes(digits)) || (normalizedName && text.includes(normalizedName))) {
+                    return withStatementsTab(anchor.href);
+                }
+            }
+        }
+    } catch {
+        // Fall through to the accounts landing page.
+    }
+
+    return 'https://www1.bmo.com/banking/digital/accounts';
+}
+
+/**
  * @param {import('./bank.types.ts').Profile} profile - The user profile
  * @returns {Promise<import('./bank.types.ts').Account[]>}
  */
@@ -345,6 +398,10 @@ export async function getAccounts(profile) {
                     accountMask: accountMask,
                     accountType: mapAccountType(product.productName || '', category.categoryName || ''),
                     statementAcctType: product.productType || category.categoryName,
+                    statementUrl: statementUrlFor(
+                        product.productName || product.ocifAccountName || 'Unknown Account',
+                        accountMask
+                    ),
                 });
             }
         }

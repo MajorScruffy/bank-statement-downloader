@@ -282,6 +282,7 @@ describe('BMO API', () => {
                 accountMask: '1234',
                 accountType: 'Checking',
                 statementAcctType: 'BA',
+                statementUrl: 'https://www1.bmo.com/banking/digital/accounts',
             });
 
             assert.deepStrictEqual(accounts[1], {
@@ -291,7 +292,57 @@ describe('BMO API', () => {
                 accountMask: '5678',
                 accountType: 'Savings',
                 statementAcctType: 'BA',
+                statementUrl: 'https://www1.bmo.com/banking/digital/accounts',
             });
+        });
+
+        it('should derive a statements URL from the accounts page link', async () => {
+            const mockResponse = {
+                GetMySummaryRs: {
+                    HdrRs: { callStatus: 'Success' },
+                    BodyRs: {
+                        credential: 'test-profile',
+                        categories: [
+                            {
+                                categoryName: 'CC',
+                                products: [
+                                    {
+                                        accountType: 'CREDIT_CARD',
+                                        productName: 'MasterCard',
+                                        menuOptions: 'VIEW_ESTATEMENTS',
+                                        accountNumber: '5191-2360-1296-2138',
+                                        accountIndex: 0,
+                                        productType: 'MC',
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                },
+            };
+
+            global.document.querySelectorAll = () => [{
+                href: 'https://www1.bmo.com/banking/digital/account-details/cc/synthetic-uuid?tab=overview',
+                textContent: 'MasterCard 2138',
+            }];
+            global.window.location = { href: 'https://www1.bmo.com/banking/digital/accounts' };
+
+            mockFetch.mock.mockImplementationOnce(() =>
+                Promise.resolve({
+                    ok: true,
+                    json: () => Promise.resolve(mockResponse),
+                })
+            );
+
+            const accounts = await getAccounts(mockProfile);
+
+            assert.strictEqual(accounts.length, 1);
+            assert.strictEqual(
+                accounts[0].statementUrl,
+                'https://www1.bmo.com/banking/digital/account-details/cc/synthetic-uuid?tab=manage-statements'
+            );
+
+            delete global.document.querySelectorAll;
         });
 
         it('should skip accounts without eStatement support', async () => {

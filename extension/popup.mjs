@@ -9,7 +9,7 @@
  * @typedef {import('./popup.type').DownloadView} DownloadView
  */
 
-import { renderPopup, setRefreshBusy } from './popup-view.mjs';
+import { renderPopup, setBulkButton, setRefreshBusy } from './popup-view.mjs';
 
 /** @type {Record<string, string>} */
 const BANK_NAMES = {
@@ -22,6 +22,7 @@ const state = {
     accounts: [],
     statements: {},
     downloads: {},
+    bulk: { status: 'idle', current: 0, total: 0, failed: 0 },
     bankName: 'your bank',
     profileName: '',
 };
@@ -38,6 +39,11 @@ function patch(partial) {
 function render() {
     const root = document.getElementById('app');
     if (root instanceof HTMLElement) renderPopup(root, state);
+
+    const bulkButton = /** @type {HTMLButtonElement | null} */ (
+        document.getElementById('download-all-btn')
+    );
+    setBulkButton(bulkButton, state.bulk);
 }
 
 /**
@@ -207,16 +213,17 @@ async function resolveTargetTab() {
 }
 
 /**
- * Load statements for an expanded account, reusing the background cache and
- * any in-flight prefetch.
+ * Load statements for an account, reusing the background cache and any
+ * in-flight prefetch.
  * @param {string} accountId
+ * @returns {Promise<Statement[] | null>}
  */
 async function ensureStatements(accountId) {
     const account = state.accounts.find(candidate => candidate.accountId === accountId);
-    if (!account) return;
+    if (!account) return null;
 
     const existing = state.statements[accountId];
-    if (existing?.status === 'loading' || existing?.status === 'ready') return;
+    if (existing?.status === 'ready') return existing.items;
 
     patch({
         statements: {
@@ -233,11 +240,12 @@ async function ensureStatements(accountId) {
                 [accountId]: { status: 'ready', items: statements },
             },
         });
+        return statements;
     } catch (error) {
         const err = /** @type {Error & ErrorDetails} */ (error);
         if (err.code === 'AUTH_REQUIRED' || err.code === 'CONTENT_SCRIPT_MISSING') {
             handleLoadError(err);
-            return;
+            return null;
         }
 
         patch({
@@ -251,15 +259,17 @@ async function ensureStatements(accountId) {
             },
         });
         console.error('Statements error:', error);
+        return null;
     }
 }
 
 /**
  * @param {Statement} statement
+ * @returns {Promise<boolean>}
  */
 async function downloadStatement(statement) {
     const statementId = statement.statementId;
-    if (state.downloads[statementId]?.status === 'loading') return;
+    if (state.downloads[statementId]?.status === 'loading') return true;
 
     setDownloadStatus(statementId, { status: 'loading' });
 
@@ -269,19 +279,95 @@ async function downloadStatement(statement) {
         const blob = await response.blob();
         triggerDownload(blob, buildFilename(statement));
         setDownloadStatus(statementId, { status: 'done' });
+        return true;
     } catch (error) {
         const err = /** @type {Error & ErrorDetails} */ (
             error instanceof Error ? error : new Error(String(error))
         );
         if (err.code === 'AUTH_REQUIRED') {
             handleLoadError(err);
-            return;
+            return false;
         }
         setDownloadStatus(statementId, { status: 'error', message: err.message });
         console.error('Download error:', error);
+        return false;
     } finally {
         clearDownloadStatusLater(statementId);
     }
+}
+
+/**
+ * Reset the bulk button after a completed run.
+ */
+function resetBulkLater() {
+    setTimeout(() => {
+        if (state.bulk.status === 'done' || state.bulk.status === 'error') {
+            patch({ bulk: { status: 'idle', current: 0, total: 0, failed: 0 } });
+        }
+    }, 2500);
+}
+
+/**
+ * Download every statement for all accounts, or just one account when a
+ * statement account id is supplied.
+ * @param {string} [accountId]
+ */
+async function downloadAll(accountId) {
+    if (state.bulk.status === 'downloading') return;
+
+    const accounts = accountId
+        ? state.accounts.filter(account => account.accountId === accountId)
+        : state.accounts;
+    if (accounts.length === 0) return;
+
+    patch({
+        bulk: {
+            status: 'downloading',
+            current: 0,
+            total: accounts.length,
+            failed: 0,
+            currentAccountId: accountId,
+        },
+    });
+
+    /** @type {Statement[]} */
+    const collected = [];
+    for (const account of accounts) {
+        const statements = await ensureStatements(account.accountId);
+        if (statements) collected.push(...statements);
+    }
+
+    patch({ bulk: { ...state.bulk, status: 'downloading', total: collected.length, current: 0 } });
+
+    if (collected.length === 0) {
+        patch({
+            bulk: {
+                ...state.bulk,
+                status: 'error',
+                current: 0,
+                total: 0,
+                message: 'No statements available',
+            },
+        });
+        resetBulkLater();
+        return;
+    }
+
+    let failed = 0;
+    for (const [index, statement] of collected.entries()) {
+        const succeeded = await downloadStatement(statement);
+        if (!succeeded) failed++;
+        patch({ bulk: { ...state.bulk, current: index + 1, failed } });
+    }
+
+    patch({
+        bulk: {
+            ...state.bulk,
+            status: failed > 0 ? 'error' : 'done',
+            failed,
+        },
+    });
+    resetBulkLater();
 }
 
 /**
@@ -323,6 +409,16 @@ function handleAppClick(event) {
             break;
         }
 
+        case 'download-all':
+            void downloadAll();
+            break;
+
+        case 'download-account': {
+            const accountId = button.dataset.accountId;
+            if (accountId) void downloadAll(accountId);
+            break;
+        }
+
         case 'sign-in':
             if (state.auth?.loginUrl) void chrome.tabs.create({ url: state.auth.loginUrl });
             break;
@@ -352,6 +448,7 @@ async function init(forceRefresh = false) {
         accounts: [],
         statements: {},
         downloads: {},
+        bulk: { status: 'idle', current: 0, total: 0, failed: 0 },
         expandedAccountId: undefined,
         error: undefined,
         auth: undefined,
@@ -381,10 +478,9 @@ async function init(forceRefresh = false) {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-    const app = document.getElementById('app');
     const refreshButton = /** @type {HTMLButtonElement | null} */ (document.getElementById('refresh-btn'));
 
-    if (app) app.addEventListener('click', handleAppClick);
+    document.addEventListener('click', handleAppClick);
     if (refreshButton) {
         refreshButton.addEventListener('click', () => {
             void init(true);

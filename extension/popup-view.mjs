@@ -3,6 +3,7 @@
  * about messaging: it turns a PopupState into DOM nodes.
  *
  * @typedef {import('./popup.type').PopupState} PopupState
+ * @typedef {import('./popup.type').BulkView} BulkView
  * @typedef {import('../bank/bank.types').Account} Account
  * @typedef {import('../bank/bank.types').Statement} Statement
  */
@@ -50,6 +51,20 @@ export function formatDate(isoDateString) {
         month: 'short',
         day: 'numeric',
     });
+}
+
+/**
+ * @param {string | undefined} value
+ * @returns {string | null}
+ */
+function safeExternalUrl(value) {
+    if (!value) return null;
+    try {
+        const url = new URL(value);
+        return url.protocol === 'https:' ? url.toString() : null;
+    } catch {
+        return null;
+    }
 }
 
 /**
@@ -207,6 +222,49 @@ function renderStatementRow(statement, state) {
 /**
  * @param {Account} account
  * @param {PopupState} state
+ * @param {string} label
+ * @returns {HTMLElement}
+ */
+function renderStatementsHeader(account, state, label) {
+    const children = [
+        el('span', { className: 'statements-title', text: label }),
+    ];
+
+    const statementUrl = safeExternalUrl(account.statementUrl);
+    if (statementUrl) {
+        children.push(el('a', {
+            className: 'bank-link',
+            text: `Open on ${state.bankName}`,
+            attrs: {
+                href: statementUrl,
+                target: '_blank',
+                rel: 'noreferrer noopener',
+            },
+        }));
+    }
+
+    const bulk = state.bulk;
+    const isThisAccount = bulk.currentAccountId === account.accountId;
+    const downloadLabel = bulk.status === 'downloading' && isThisAccount
+        ? `Downloading ${bulk.current}/${bulk.total}`
+        : 'Download all';
+
+    children.push(el('button', {
+        className: 'button button-small',
+        text: downloadLabel,
+        attrs: {
+            type: 'button',
+            disabled: bulk.status === 'downloading' ? '' : undefined,
+        },
+        dataset: { action: 'download-account', accountId: account.accountId },
+    }));
+
+    return el('div', { className: 'statements-header' }, children);
+}
+
+/**
+ * @param {Account} account
+ * @param {PopupState} state
  * @param {string} panelId
  * @returns {HTMLElement}
  */
@@ -218,11 +276,15 @@ function renderStatements(account, state, panelId) {
         for (let index = 0; index < 4; index++) {
             skeleton.appendChild(skeletonLine(70 - index * 7));
         }
-        return el('div', { className: 'statements-panel', attrs: { id: panelId } }, [skeleton]);
+        return el('div', { className: 'statements-panel', attrs: { id: panelId } }, [
+            renderStatementsHeader(account, state, 'Statements'),
+            skeleton,
+        ]);
     }
 
     if (view.status === 'error') {
         return el('div', { className: 'statements-panel', attrs: { id: panelId } }, [
+            renderStatementsHeader(account, state, 'Statements'),
             renderErrorPanel(
                 view.error?.message || "Couldn't load statements.",
                 view.error?.detail
@@ -230,18 +292,20 @@ function renderStatements(account, state, panelId) {
         ]);
     }
 
-    if (view.items.length === 0) {
-        return el('div', { className: 'statements-panel', attrs: { id: panelId } }, [
-            el('p', { className: 'empty-text', text: 'No statements available' }),
-        ]);
-    }
-
+    const label = view.items.length === 1
+        ? '1 statement'
+        : `${view.items.length} statements`;
     const list = el('div', { className: 'statement-list' });
     for (const statement of view.items) {
         list.appendChild(renderStatementRow(statement, state));
     }
 
-    return el('div', { className: 'statements-panel', attrs: { id: panelId } }, [list]);
+    return el('div', { className: 'statements-panel', attrs: { id: panelId } }, [
+        renderStatementsHeader(account, state, label),
+        view.items.length === 0
+            ? el('p', { className: 'empty-text', text: 'No statements available' })
+            : list,
+    ]);
 }
 
 /**
@@ -345,4 +409,28 @@ export function setRefreshBusy(button, busy) {
     button.disabled = busy;
     button.classList.toggle('is-busy', busy);
     button.setAttribute('aria-busy', String(busy));
+}
+
+/**
+ * @param {HTMLButtonElement | null} button
+ * @param {BulkView} bulk
+ */
+export function setBulkButton(button, bulk) {
+    if (!button) return;
+
+    button.disabled = bulk.status === 'downloading';
+    button.classList.toggle('is-busy', bulk.status === 'downloading');
+    button.setAttribute('aria-busy', String(bulk.status === 'downloading'));
+
+    if (bulk.status === 'downloading') {
+        button.textContent = bulk.total > 0
+            ? `Downloading ${bulk.current}/${bulk.total}`
+            : 'Preparing…';
+    } else if (bulk.status === 'done') {
+        button.textContent = `Saved ${bulk.total - bulk.failed}`;
+    } else if (bulk.status === 'error') {
+        button.textContent = 'Download failed';
+    } else {
+        button.textContent = 'Download all';
+    }
 }

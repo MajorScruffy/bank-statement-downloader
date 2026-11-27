@@ -70,6 +70,12 @@ button:focus-visible {
   margin-bottom: 16px;
 }
 
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 h1 {
   margin: 0;
   font-size: 18px;
@@ -200,6 +206,30 @@ h1 {
   padding: 6px 8px 8px;
   border-top: 1px solid var(--border);
   background: var(--surface-muted);
+}
+
+.statements-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 4px 10px;
+}
+
+.statements-title {
+  margin-right: auto;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.bank-link {
+  color: var(--primary);
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.bank-link:hover {
+  text-decoration: underline;
 }
 
 .statement-list {
@@ -333,6 +363,43 @@ h1 {
 
 .button-primary:hover {
   background: var(--primary-hover);
+}
+
+.button-compact,
+.button-small {
+  padding: 7px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.button-compact {
+  border-color: var(--border);
+  background: var(--surface-muted);
+  color: var(--text);
+}
+
+.button-compact:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.button-small {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.button-small:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.button.is-busy {
+  cursor: wait;
+  opacity: 0.75;
+}
+
+.button:disabled {
+  cursor: default;
+  opacity: 0.7;
 }
 
 .empty-state,

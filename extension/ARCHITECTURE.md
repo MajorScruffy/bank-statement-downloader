@@ -24,12 +24,15 @@ plumbing, application state and presentation can change independently.
 
 3. **Popup controller** (`popup.mjs`)
    Holds a single `PopupState`, resolves the target tab, sends messages and
-   handles user actions. It has no DOM-building logic.
+   handles user actions. It has no DOM-building logic. Bulk downloads are
+   sequenced here and tracked in `PopupState.bulk` so the header and each
+   account panel can show progress.
 
 4. **Popup view** (`popup-view.mjs`)
    Pure presentation: turns `PopupState` into DOM nodes using safe
-   `createElement`/`textContent` calls. It performs no I/O. For debugging, the
-   popup can be opened as a tab with `?tabId=<bank tab id>`.
+   `createElement`/`textContent` calls. It performs no I/O. External links from
+   `account.statementUrl` are allowed only over HTTPS. For debugging, the popup
+   can be opened as a tab with `?tabId=<bank tab id>`.
 
 ## Data flow
 

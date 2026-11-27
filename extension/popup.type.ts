@@ -14,6 +14,17 @@ export interface DownloadView {
   message?: string;
 }
 
+export type BulkStatus = "idle" | "downloading" | "done" | "error";
+
+export interface BulkView {
+  status: BulkStatus;
+  current: number;
+  total: number;
+  failed: number;
+  currentAccountId?: string;
+  message?: string;
+}
+
 export type PopupScreen = "loading" | "ready" | "error" | "auth" | "reload";
 
 export interface PopupState {
@@ -22,6 +33,7 @@ export interface PopupState {
   statements: Record<string, StatementView>;
   expandedAccountId?: string;
   downloads: Record<string, DownloadView>;
+  bulk: BulkView;
   error?: { message: string; detail?: string };
   auth?: { bankName: string; message?: string; loginUrl?: string };
   reloadTabId?: number;
