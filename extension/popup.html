@@ -3,17 +3,27 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Bank Statement Extension</title>
+  <title>Bank Statement Downloader</title>
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <div class="header">
-    <h1>Bank Statements</h1>
-    <button id="refresh-btn" class="refresh-btn" title="Refresh accounts"></button>
-  </div>
-  <div id="app">
-    <div class="loading">Loading accounts...</div>
-  </div>
+  <header class="header">
+    <h1>Bank statements</h1>
+    <button id="refresh-btn" class="icon-button" type="button" title="Refresh accounts" aria-label="Refresh accounts"></button>
+  </header>
+  <main id="app" aria-live="polite">
+    <div class="stack">
+      <div class="account-card skeleton-card">
+        <div class="account-row">
+          <span class="skeleton-avatar"></span>
+          <span class="account-main">
+            <span class="skeleton-line" style="width:46%"></span>
+            <span class="skeleton-line" style="width:28%"></span>
+          </span>
+        </div>
+      </div>
+    </div>
+  </main>
   <script type="module" src="popup.mjs"></script>
 </body>
 </html>

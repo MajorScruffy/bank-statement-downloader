@@ -1,7 +1,10 @@
 /**
- * Background service worker that persists data and coordinates between popup and content scripts
+ * Background service worker. It owns caching, request coalescing and the
+ * boundary between popup messages and injected content scripts.
+ *
  * @typedef {import('../bank/bank.types').Account} Account
  * @typedef {import('../bank/bank.types').Statement} Statement
+ * @typedef {import('./extension.type').PopupMessage} PopupMessage
  * @typedef {import('./extension.type').BackgroundMessage} BackgroundMessage
  * @typedef {import('./extension.type').BackgroundResponse} BackgroundResponse
  * @typedef {import('./extension.type').MessageResponse} MessageResponse
@@ -13,7 +16,18 @@
  * @typedef {import('./extension.type').RequestFetchErrorResponse} RequestFetchErrorResponse
  */
 
-const CACHE_TTL = 15 * 60 * 1000; // 15 minutes in milliseconds
+import {
+    createCacheStore,
+    createInFlight,
+    createUrlPolicy,
+    hashSessionId,
+    PREFETCH_LIMIT,
+    restoreSessionIds,
+} from './background-utils.mjs';
+
+const cache = createCacheStore();
+const inFlight = createInFlight();
+const urlPolicy = createUrlPolicy(chrome.runtime.getManifest());
 
 /**
  * Check whether an error means the tab has no injected content script.
@@ -27,11 +41,23 @@ function isContentScriptMissingError(error) {
 }
 
 /**
- * Send a message to the content script in a specific tab
+ * Require an explicit target tab instead of guessing the active tab.
+ * @param {PopupMessage} message
+ * @returns {number}
+ */
+function requireTabId(message) {
+    if (typeof message.tabId !== 'number') {
+        throw new Error('A target tab is required for this request');
+    }
+    return message.tabId;
+}
+
+/**
+ * Send a message to the content script in a specific tab.
  * @template {MessageAction} A
  * @param {number} tabId
- * @param {A} action - The action to perform
- * @param {MessageDataMap[A]['request']} data - The request data
+ * @param {A} action
+ * @param {MessageDataMap[A]['request']} data
  * @returns {Promise<MessageDataMap[A]['response']>}
  */
 async function sendMessageToContentScript(tabId, action, data) {
@@ -51,7 +77,7 @@ async function sendMessageToContentScript(tabId, action, data) {
                 tab = undefined;
             }
 
-            if (isSupportedUrl(tab?.url)) {
+            if (urlPolicy.isSupportedUrl(tab?.url)) {
                 const reloadError = new Error('The extension needs to reload this bank page before it can read statements.');
                 const details = /** @type {Error & ErrorDetails} */ (reloadError);
                 details.code = 'CONTENT_SCRIPT_MISSING';
@@ -71,7 +97,7 @@ async function sendMessageToContentScript(tabId, action, data) {
 }
 
 /**
- * Convert a content script error response into an Error that keeps its details.
+ * Convert a content-script error response into an Error that keeps its details.
  * @param {import('./extension.type').ErrorResponse} response
  * @returns {Error & ErrorDetails}
  */
@@ -85,65 +111,125 @@ function errorFromContentResponse(response) {
 }
 
 /**
- * @template T
- * @typedef {{ data: T; timestamp: number }} CacheEntry
+ * @param {string} bankId
+ * @param {string} sessionHash
+ * @returns {string}
  */
-
-/**
- * Get cached data from chrome.storage.session
- * @template {MessageAction} A
- * @param {A} action
- * @param {string} suffix - Additional cache key suffix
- * @returns {Promise<MessageDataMap[A]['response'] | null>}
- */
-async function getCachedData(action, suffix) {
-    const key = `cached_${action}_${suffix}`;
-    try {
-        const result = await chrome.storage.session.get(key);
-        const cached = /** @type {CacheEntry<MessageDataMap[A]['response']> | undefined} */ (result[key]);
-
-        if (!cached) {
-            return null;
-        }
-
-        // Check if cache has expired
-        const age = Date.now() - cached.timestamp;
-        if (age > CACHE_TTL) {
-            await chrome.storage.session.remove(key);
-            return null;
-        }
-
-        return cached.data;
-    } catch (error) {
-        console.error('Cache read error:', error);
-        return null;
-    }
+function accountsCacheKey(bankId, sessionHash) {
+    return `getAccounts_${bankId}_${sessionHash}`;
 }
 
 /**
- * Set cached data in chrome.storage.session
- * @template {MessageAction} A
- * @param {A} action
- * @param {string} suffix - Additional cache key suffix
- * @param {MessageDataMap[A]['response']} data
+ * @param {string} bankId
+ * @param {string} sessionHash
+ * @param {string} accountId
+ * @returns {string}
+ */
+function statementsCacheKey(bankId, sessionHash, accountId) {
+    return `getStatements_${bankId}_${sessionHash}_${accountId}`;
+}
+
+/**
+ * Load accounts, using the 15-minute session cache and coalescing concurrent
+ * requests. A fresh load kicks off statement prefetching in the background.
+ * @param {number} tabId
+ * @param {boolean} forceRefresh
+ * @returns {Promise<Account[]>}
+ */
+async function loadAccounts(tabId, forceRefresh) {
+    const bankId = await sendMessageToContentScript(tabId, 'getBankId', {});
+    const sessionId = await sendMessageToContentScript(tabId, 'getSessionId', {});
+    const sessionHash = await hashSessionId(sessionId);
+    const key = accountsCacheKey(bankId, sessionHash);
+
+    /** @type {Account[] | null} */
+    let accounts = null;
+    if (!forceRefresh) {
+        const cached = await cache.get(`cached_${key}`);
+        if (cached) accounts = restoreSessionIds(cached, sessionId);
+    }
+
+    if (!accounts) {
+        accounts = await inFlight.run(key, async () => {
+            const fresh = await sendMessageToContentScript(tabId, 'getAccounts', {});
+            await cache.set(`cached_${key}`, fresh);
+            return fresh;
+        });
+
+        void prefetchStatements(tabId, bankId, sessionId, sessionHash, accounts);
+    }
+
+    return accounts;
+}
+
+/**
+ * Load one account's statements from cache or the content script, sharing any
+ * in-flight prefetch for the same account.
+ * @param {number} tabId
+ * @param {string} bankId
+ * @param {string} sessionId
+ * @param {string} sessionHash
+ * @param {Account} account
+ * @param {boolean} [forceRefresh]
+ * @returns {Promise<Statement[]>}
+ */
+async function loadStatements(tabId, bankId, sessionId, sessionHash, account, forceRefresh = false) {
+    const key = statementsCacheKey(bankId, sessionHash, account.accountId);
+
+    /** @type {Statement[] | null} */
+    let statements = null;
+    if (!forceRefresh) {
+        const cached = await cache.get(`cached_${key}`);
+        if (cached) statements = restoreSessionIds(cached, sessionId);
+    }
+
+    if (!statements) {
+        statements = await inFlight.run(key, async () => {
+            const fresh = await sendMessageToContentScript(tabId, 'getStatements', { account });
+            await cache.set(`cached_${key}`, fresh);
+            return fresh;
+        });
+    }
+
+    return statements;
+}
+
+/**
+ * Warm the statement cache after a fresh account load. Failures are ignored:
+ * an account without eStatements should not break the popup.
+ * @param {number} tabId
+ * @param {string} bankId
+ * @param {string} sessionId
+ * @param {string} sessionHash
+ * @param {Account[]} accounts
  * @returns {Promise<void>}
  */
-async function setCachedData(action, suffix, data) {
-    const key = `cached_${action}_${suffix}`;
-    try {
-        await chrome.storage.session.set({
-            [key]: {
-                data,
-                timestamp: Date.now()
+async function prefetchStatements(tabId, bankId, sessionId, sessionHash, accounts) {
+    const queue = [...accounts];
+    const workers = Array.from(
+        { length: Math.min(PREFETCH_LIMIT, queue.length) },
+        async () => {
+            while (queue.length > 0) {
+                const account = /** @type {Account | undefined} */ (queue.shift());
+                if (!account) return;
+
+                const key = statementsCacheKey(bankId, sessionHash, account.accountId);
+                if (inFlight.has(key)) continue;
+
+                try {
+                    await loadStatements(tabId, bankId, sessionId, sessionHash, account);
+                } catch (error) {
+                    console.warn('Statement prefetch failed:', error);
+                }
             }
-        });
-    } catch (error) {
-        console.error('Cache write error:', error);
-    }
+        }
+    );
+
+    await Promise.all(workers);
 }
 
 /**
- * Handle fetch request from content script
+ * Handle fetch requests from content scripts that need to bypass CORS.
  * @param {RequestFetchMessage} fetchMessage
  * @returns {Promise<RequestFetchSuccessResponse>}
  */
@@ -155,7 +241,6 @@ async function handleFetchRequest(fetchMessage) {
         headers[key] = value;
     });
 
-    // For binary data (like PDFs), convert to base64
     const contentType = (response.headers.get('content-type') || '').toLowerCase();
     let body;
     if (contentType.includes('pdf') || contentType.includes('octet-stream')) {
@@ -175,12 +260,12 @@ async function handleFetchRequest(fetchMessage) {
         status: response.status,
         statusText: response.statusText,
         headers,
-        body
+        body,
     };
 }
 
 /**
- * Handle messages from popup and content scripts
+ * Handle messages from the popup and from content scripts.
  * @param {BackgroundMessage} message
  * @param {chrome.runtime.MessageSender} sender
  * @param {(response: BackgroundResponse) => void} sendResponse
@@ -189,17 +274,33 @@ async function handleFetchRequest(fetchMessage) {
 function handleMessage(message, sender, sendResponse) {
     (async () => {
         try {
-            if (!message.action) {
-                throw new Error('Message must have an action');
+            if (message.action === 'requestFetch') {
+                try {
+                    if (!urlPolicy.isTrustedContentScriptSender(sender, chrome.runtime.id)) {
+                        throw new Error('Fetch requests must come from a supported bank page');
+                    }
+                    if (!urlPolicy.isAllowedFetchUrl(message.url)) {
+                        throw new Error('Fetch destination is not allowed by the extension manifest');
+                    }
+
+                    sendResponse(await handleFetchRequest(message));
+                } catch (error) {
+                    /** @type {RequestFetchErrorResponse} */
+                    const errorResponse = {
+                        error: error instanceof Error ? error.message : String(error),
+                    };
+                    sendResponse(errorResponse);
+                }
+                return;
             }
 
-            // Get the active tab for communication with content script
-            const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-            if (!tab?.id) {
-                throw new Error('Unable to determine current tab');
+            if (message.action === 'clearCache') {
+                await cache.clear();
+                sendResponse({ success: true, data: null });
+                return;
             }
 
-            const tabId = tab.id;
+            const tabId = requireTabId(message);
 
             switch (message.action) {
                 case 'getBankId': {
@@ -221,18 +322,7 @@ function handleMessage(message, sender, sendResponse) {
                 }
 
                 case 'getAccounts': {
-                    const bankId = await sendMessageToContentScript(tabId, 'getBankId', {});
-                    const sessionId = await sendMessageToContentScript(tabId, 'getSessionId', {});
-                    const cacheSuffix = `${bankId}_${sessionId}`;
-
-                    // Check cache first
-                    let accounts = await getCachedData('getAccounts', cacheSuffix);
-
-                    if (!accounts || message.forceRefresh) {
-                        accounts = await sendMessageToContentScript(tabId, 'getAccounts', {});
-                        await setCachedData('getAccounts', cacheSuffix, accounts);
-                    }
-
+                    const accounts = await loadAccounts(tabId, message.forceRefresh === true);
                     sendResponse({ success: true, data: accounts });
                     break;
                 }
@@ -244,16 +334,15 @@ function handleMessage(message, sender, sendResponse) {
 
                     const bankId = await sendMessageToContentScript(tabId, 'getBankId', {});
                     const sessionId = await sendMessageToContentScript(tabId, 'getSessionId', {});
-                    const cacheSuffix = `${bankId}_${sessionId}_${message.account.accountId}`;
-
-                    // Check cache first
-                    let statements = await getCachedData('getStatements', cacheSuffix);
-
-                    if (!statements) {
-                        statements = await sendMessageToContentScript(tabId, 'getStatements', { account: message.account });
-                        await setCachedData('getStatements', cacheSuffix, statements);
-                    }
-
+                    const sessionHash = await hashSessionId(sessionId);
+                    const statements = await loadStatements(
+                        tabId,
+                        bankId,
+                        sessionId,
+                        sessionHash,
+                        message.account,
+                        message.forceRefresh === true
+                    );
                     sendResponse({ success: true, data: statements });
                     break;
                 }
@@ -263,28 +352,12 @@ function handleMessage(message, sender, sendResponse) {
                         throw new Error('Statement is required for downloadStatement');
                     }
 
-                    const base64Data = await sendMessageToContentScript(tabId, 'downloadStatement', { statement: message.statement });
+                    const base64Data = await sendMessageToContentScript(
+                        tabId,
+                        'downloadStatement',
+                        { statement: message.statement }
+                    );
                     sendResponse({ success: true, data: base64Data });
-                    break;
-                }
-
-                case 'clearCache': {
-                    await chrome.storage.session.clear();
-                    sendResponse({ success: true, data: null });
-                    break;
-                }
-
-                case 'requestFetch': {
-                    try {
-                        const successResponse = await handleFetchRequest(message);
-                        sendResponse(successResponse);
-                    } catch (error) {
-                        /** @type {RequestFetchErrorResponse} */
-                        const errorResponse = {
-                            error: error instanceof Error ? error.message : String(error)
-                        };
-                        sendResponse(errorResponse);
-                    }
                     break;
                 }
 
@@ -306,74 +379,34 @@ function handleMessage(message, sender, sendResponse) {
         }
     })();
 
-    return true; // Keep channel open for async response
+    return true;
 }
 
 chrome.runtime.onMessage.addListener(handleMessage);
 
 /**
- * Check if a URL matches any of the supported bank patterns
- * @param {string | undefined} url
- * @returns {boolean}
- */
-function isSupportedUrl(url) {
-    if (!url) return false;
-
-    const supportedPatterns = [
-        'americanexpress.com',
-        'bankofamerica.com',
-        'bmo.com',
-        'chase.com',
-        'chime.com',
-        'citi.com',
-        'discover.com',
-        'eqbank.ca',
-        'fidelity.com',
-        'firsttechfed.com',
-        'us.hsbc.com',
-        'mbna.ca',
-        'paypal.com',
-        'questrade.com',
-        'simplii.com',
-        'sofi.com',
-        'tangerine.ca',
-        'td.com',
-        'usbank.com',
-        'vmd.ca',
-        'wealthsimple.com',
-        'wise.com'
-    ];
-
-    return supportedPatterns.some(pattern => url.includes(pattern));
-}
-
-/**
- * Update the extension icon based on whether the current tab's URL is supported
+ * Update the extension icon based on whether the tab is a supported bank page.
  * @param {number} tabId
  * @param {string | undefined} url
  */
 async function updateIcon(tabId, url) {
-    const isSupported = isSupportedUrl(url);
-    const iconPath = isSupported
+    const iconPath = urlPolicy.isSupportedUrl(url)
         ? chrome.runtime.getURL('extension/icon.png')
         : chrome.runtime.getURL('extension/icon-disabled.png');
     await chrome.action.setIcon({ tabId, path: iconPath });
 }
 
-// Listen for tab updates to change icon
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     if (changeInfo.url || changeInfo.status === 'complete') {
         updateIcon(tabId, tab.url);
     }
 });
 
-// Listen for tab activation to change icon
 chrome.tabs.onActivated.addListener(async (activeInfo) => {
     const tab = await chrome.tabs.get(activeInfo.tabId);
     updateIcon(activeInfo.tabId, tab.url);
 });
 
-// Initialize icon for all existing tabs when extension loads
 chrome.tabs.query({}).then((tabs) => {
     for (const tab of tabs) {
         if (tab.id) {

@@ -993,13 +993,29 @@ describe('Discover API', () => {
                 else global.FileReader = originalFileReader;
             });
             let handleMessage;
+            const trustedSender = { id: 'discover-test-extension', url: 'https://card.discover.com/' };
             global.chrome = {
                 runtime: {
+                    id: 'discover-test-extension',
+                    getManifest: () => ({
+                        content_scripts: [{ matches: ['*://*.discover.com/*'] }],
+                        host_permissions: ['*://*.s3.amazonaws.com/*'],
+                    }),
                     onMessage: { addListener: listener => { handleMessage = listener; } },
-                    sendMessage: message => new Promise(resolve => handleMessage(message, {}, resolve)),
+                    sendMessage: message => new Promise(resolve => handleMessage(message, trustedSender, resolve)),
                 },
+                storage: {
+                    session: {
+                        get: async () => ({}),
+                        set: async () => {},
+                        remove: async () => {},
+                        clear: async () => {},
+                    },
+                },
+                action: { setIcon: async () => {} },
                 tabs: {
                     query: async options => options.active ? [{ id: 1 }] : [],
+                    get: async () => ({ url: 'https://card.discover.com/' }),
                     onUpdated: { addListener() {} },
                     onActivated: { addListener() {} },
                 },

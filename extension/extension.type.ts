@@ -21,7 +21,7 @@ export type MessageDataMap = {
     response: Account[];
   };
   getStatements: {
-    request: { account: Account };
+    request: { account: Account; forceRefresh?: boolean };
     response: Statement[];
   };
   downloadStatement: {
@@ -45,6 +45,17 @@ export type MessageAction = keyof MessageDataMap;
 export type ContentMessage = {
   [K in MessageAction]: {
     action: K;
+  } & MessageDataMap[K]["request"];
+}[MessageAction];
+
+/**
+ * Popup messages carry the target tab explicitly instead of relying on the
+ * background worker guessing the active tab at message time.
+ */
+export type PopupMessage = {
+  [K in MessageAction]: {
+    action: K;
+    tabId?: number;
   } & MessageDataMap[K]["request"];
 }[MessageAction];
 
@@ -125,10 +136,11 @@ export type RequestFetchResponse =
   | RequestFetchErrorResponse;
 
 /**
- * Union of all messages that can be sent to the background worker
- * Includes both ContentMessage (from popup) and RequestFetchMessage (from content script)
+ * Union of all messages that can be sent to the background worker.
+ * Popup messages are tab-scoped; content-script fetch requests are validated
+ * against the sender instead.
  */
-export type BackgroundMessage = ContentMessage | RequestFetchMessage;
+export type BackgroundMessage = PopupMessage | RequestFetchMessage;
 
 /**
  * Success response from background worker to popup
