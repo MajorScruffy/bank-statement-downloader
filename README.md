@@ -50,6 +50,10 @@ Bank Statement Downloader is a Chrome/Edge browser extension designed to simplif
 [^3]: First Tech FCU combines checking and savings accounts into a single statement PDF file.
 [^4]: Wise does not provide pre-generated statements; statements are generated on-demand for each month.
 
+## Sign-in required
+
+Some banks only expose statements on their authenticated online-banking pages. If the popup shows **Sign in needed**, use its button to open the bank's online banking page, sign in, then reopen the extension. For BMO, use the authenticated app at `https://www1.bmo.com/` rather than the public `bmo.com` marketing site.
+
 ## License
 
 MIT license.

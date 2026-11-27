@@ -1,18 +1,32 @@
+import { AuthRequiredError } from '../shared/errors.mjs';
+
 /** @type {string} */
 export const bankId = 'bmo';
 
 /** @type {string} */
 export const bankName = 'BMO';
 
+/** @type {string} */
+const LOGIN_URL = 'https://www1.bmo.com/';
+
+/**
+ * Build an authentication error that includes the BMO sign-in URL.
+ * @param {string} message
+ * @returns {AuthRequiredError}
+ */
+function authRequired(message) {
+    return new AuthRequiredError(message, { bankId, loginUrl: LOGIN_URL });
+}
+
 function sessionContext() {
     let userId;
     try {
         userId = JSON.parse(localStorage.getItem('dpopUserId') || 'null');
     } catch {
-        throw new Error('Invalid BMO session configuration. Reload the bank page.');
+        throw authRequired('Invalid BMO session configuration. Reload the bank page and sign in.');
     }
     if (typeof userId !== 'string' || !userId) {
-        throw new Error('BMO session configuration not found. Sign in on the bank page.');
+        throw authRequired('Sign in to BMO online banking to load accounts.');
     }
     return { userId, sessionId: getSessionId() };
 }
@@ -23,7 +37,7 @@ function getAccessToken() {
         const responseEvent = 'TRANSMIT_CLIENT_ACCESS_TOKEN_RESPONSE';
         const timer = setTimeout(() => {
             window.removeEventListener(responseEvent, receive);
-            reject(new Error('BMO token request timed out. Reload the bank page and sign in.'));
+            reject(authRequired('BMO token request timed out. Reload the bank page and sign in.'));
         }, 5000);
         /** @param {Event} event */
         function receive(event) {
@@ -32,7 +46,7 @@ function getAccessToken() {
             clearTimeout(timer);
             window.removeEventListener(responseEvent, receive);
             if (typeof detail.accessToken !== 'string' || !detail.accessToken) {
-                reject(new Error('BMO access token is unavailable. Reload the bank page and sign in.'));
+                reject(authRequired('BMO access token is unavailable. Reload the bank page and sign in.'));
             } else {
                 resolve(detail.accessToken);
             }
@@ -43,7 +57,7 @@ function getAccessToken() {
         } catch {
             clearTimeout(timer);
             window.removeEventListener(responseEvent, receive);
-            reject(new Error('Could not request the BMO page access token.'));
+            reject(authRequired('Could not request the BMO page access token. Reload the bank page and sign in.'));
         }
     });
 }
@@ -61,7 +75,7 @@ async function getSigningKey(userId) {
         function fail(message) {
             abandoned = true;
             clearTimeout(timer);
-            reject(new Error(message));
+            reject(authRequired(message));
         }
         request.onupgradeneeded = () => request.transaction?.abort();
         request.onblocked = () => fail('BMO signing-key database is blocked. Reload the bank page.');
@@ -77,18 +91,18 @@ async function getSigningKey(userId) {
     });
     try {
         if (!db.objectStoreNames.contains('dpop-keys')) {
-            throw new Error('BMO signing-key store is unavailable.');
+            throw authRequired('BMO signing-key store is unavailable. Reload the bank page and sign in.');
         }
         const key = await new Promise((resolve, reject) => {
             const transaction = db.transaction('dpop-keys', 'readonly');
             const request = transaction.objectStore('dpop-keys').get(userId);
             const timer = setTimeout(() => {
-                reject(new Error('BMO signing-key read timed out. Reload the bank page.'));
+                reject(authRequired('BMO signing-key read timed out. Reload the bank page and sign in.'));
                 if (request.readyState === 'pending') transaction.abort();
             }, 5000);
             request.onerror = () => {
                 clearTimeout(timer);
-                reject(new Error('Could not read the BMO signing key.'));
+                reject(authRequired('Could not read the BMO signing key. Reload the bank page and sign in.'));
             };
             request.onsuccess = () => {
                 clearTimeout(timer);
@@ -97,7 +111,7 @@ async function getSigningKey(userId) {
         });
         if (!key?.jwk || !(key.privateKey instanceof CryptoKey) ||
             key.privateKey.algorithm.name !== 'RSA-PSS' || !key.privateKey.usages.includes('sign')) {
-            throw new Error('BMO signing key is unavailable or unsupported.');
+            throw authRequired('BMO signing key is unavailable or unsupported. Reload the bank page and sign in.');
         }
         return key;
     } finally {
@@ -151,10 +165,13 @@ async function authenticatedJson(url, options) {
     headers.set('DPoP', await createProof(new URL(url).pathname, options.method || 'GET', auth.key, auth.accessToken));
     const current = sessionContext();
     if (auth.context.userId !== current.userId || auth.context.sessionId !== current.sessionId) {
-        throw new Error('BMO session changed during authentication. Reload the bank page.');
+        throw authRequired('BMO session changed during authentication. Reload the bank page and sign in.');
     }
     const response = await fetch(url, { ...options, headers, credentials: 'include' });
     if (!response.ok) {
+        if (response.status === 401 || response.status === 403) {
+            throw authRequired('BMO session expired. Sign in again and retry.');
+        }
         throw new Error(`BMO API request failed: HTTP ${response.status}.`);
     }
     return response.json();
@@ -250,7 +267,7 @@ export function getSessionId() {
     // BMO uses XSRF-TOKEN as the primary session identifier
     const xsrfToken = getCookie('XSRF-TOKEN');
     if (!xsrfToken) {
-        throw new Error('XSRF-TOKEN cookie not found - user may not be logged in');
+        throw authRequired('Sign in to BMO online banking to load accounts.');
     }
     return xsrfToken;
 }

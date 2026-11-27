@@ -75,6 +75,60 @@ h1 {
   margin-bottom: 16px;
 }
 
+.auth-required {
+  padding: 12px;
+  background: #f5f5f5;
+  border-radius: 4px;
+}
+
+.auth-required h2 {
+  font-size: 16px;
+  margin: 0 0 8px;
+  color: #333;
+}
+
+.auth-required p {
+  margin: 0 0 12px;
+  color: #555;
+  font-size: 0.9em;
+}
+
+.auth-required details {
+  margin-bottom: 12px;
+  color: #666;
+  font-size: 0.85em;
+}
+
+.auth-required summary {
+  cursor: pointer;
+}
+
+.auth-required code {
+  display: block;
+  margin-top: 6px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.auth-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.primary-btn {
+  padding: 8px 12px;
+  border-radius: 4px;
+  font-size: 0.9em;
+  cursor: pointer;
+  background: #1a73e8;
+  border: 1px solid #1a73e8;
+  color: #fff;
+}
+
+.primary-btn:hover {
+  background: #1557b0;
+}
+
 .account {
   border: 1px solid #e0e0e0;
   border-radius: 4px;

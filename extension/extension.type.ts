@@ -57,9 +57,24 @@ export type SuccessResponse<A extends MessageAction> = {
 };
 
 /**
+ * Structured error codes shared between bank modules and the popup.
+ */
+export type ErrorCode = "AUTH_REQUIRED" | "CONTENT_SCRIPT_MISSING";
+
+/**
+ * Additional fields carried with an error through messaging.
+ */
+export interface ErrorDetails {
+  code?: ErrorCode;
+  bankId?: string;
+  loginUrl?: string;
+  tabId?: number;
+}
+
+/**
  * Error response from content script
  */
-export interface ErrorResponse {
+export interface ErrorResponse extends ErrorDetails {
   action: "error";
   error: string;
 }
@@ -126,7 +141,7 @@ export interface BackgroundSuccessResponse<T = any> {
 /**
  * Error response from background worker to popup
  */
-export interface BackgroundErrorResponse {
+export interface BackgroundErrorResponse extends ErrorDetails {
   success: false;
   error: string;
 }

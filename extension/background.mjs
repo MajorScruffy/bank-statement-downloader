@@ -5,6 +5,7 @@
  * @typedef {import('./extension.type').BackgroundMessage} BackgroundMessage
  * @typedef {import('./extension.type').BackgroundResponse} BackgroundResponse
  * @typedef {import('./extension.type').MessageResponse} MessageResponse
+ * @typedef {import('./extension.type').ErrorDetails} ErrorDetails
  * @typedef {import('./extension.type').MessageAction} MessageAction
  * @typedef {import('./extension.type').MessageDataMap} MessageDataMap
  * @typedef {import('./extension.type').RequestFetchMessage} RequestFetchMessage
@@ -13,6 +14,17 @@
  */
 
 const CACHE_TTL = 15 * 60 * 1000; // 15 minutes in milliseconds
+
+/**
+ * Check whether an error means the tab has no injected content script.
+ * @param {unknown} error
+ * @returns {boolean}
+ */
+function isContentScriptMissingError(error) {
+    if (!(error instanceof Error)) return false;
+    return error.message.includes('Receiving end does not exist') ||
+        error.message.includes('Could not establish connection');
+}
 
 /**
  * Send a message to the content script in a specific tab
@@ -26,14 +38,50 @@ async function sendMessageToContentScript(tabId, action, data) {
     const message = { action, ...data };
 
     /** @type {MessageResponse} */
-    const response = await chrome.tabs.sendMessage(tabId, message);
+    let response;
+    try {
+        response = await chrome.tabs.sendMessage(tabId, message);
+    } catch (error) {
+        if (isContentScriptMissingError(error)) {
+            /** @type {chrome.tabs.Tab | undefined} */
+            let tab;
+            try {
+                tab = await chrome.tabs.get(tabId);
+            } catch {
+                tab = undefined;
+            }
+
+            if (isSupportedUrl(tab?.url)) {
+                const reloadError = new Error('The extension needs to reload this bank page before it can read statements.');
+                const details = /** @type {Error & ErrorDetails} */ (reloadError);
+                details.code = 'CONTENT_SCRIPT_MISSING';
+                details.tabId = tabId;
+                throw details;
+            }
+        }
+        throw error;
+    }
 
     if (response.action === 'error') {
-        throw new Error(response.error || 'Unknown error from content script');
+        throw errorFromContentResponse(response);
     }
 
     /** @type {MessageDataMap[A]['response']} */
     return response.data;
+}
+
+/**
+ * Convert a content script error response into an Error that keeps its details.
+ * @param {import('./extension.type').ErrorResponse} response
+ * @returns {Error & ErrorDetails}
+ */
+function errorFromContentResponse(response) {
+    const error = new Error(response.error || 'Unknown error from content script');
+    const details = /** @type {Error & ErrorDetails} */ (error);
+    details.code = response.code;
+    details.bankId = response.bankId;
+    details.loginUrl = response.loginUrl;
+    return details;
 }
 
 /**
@@ -246,8 +294,15 @@ function handleMessage(message, sender, sendResponse) {
                 }
             }
         } catch (error) {
-            const err = /** @type {Error} */ (error);
-            sendResponse({ success: false, error: err.message });
+            const err = /** @type {Error & ErrorDetails} */ (error);
+            sendResponse({
+                success: false,
+                error: err.message,
+                code: err.code,
+                bankId: err.bankId,
+                loginUrl: err.loginUrl,
+                tabId: err.tabId,
+            });
         }
     })();
 

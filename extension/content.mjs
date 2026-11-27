@@ -3,6 +3,7 @@
  * This allows API calls to be made with the page's cookies and authentication
  * @typedef {import('./extension.type').ContentMessage} ContentMessage
  * @typedef {import('./extension.type').MessageResponse} MessageResponse
+ * @typedef {import('./extension.type').ErrorDetails} ErrorDetails
  * @typedef {typeof import('../bank/bank.types')} BankModule
  */
 
@@ -224,8 +225,14 @@ function handleMessage(message, sender, sendResponse) {
                 }
             }
         } catch (error) {
-            const err = /** @type {Error} */ (error);
-            sendResponse({ action: 'error', error: err.message });
+            const err = /** @type {Error & ErrorDetails} */ (error);
+            sendResponse({
+                action: 'error',
+                error: err.message,
+                code: err.code,
+                bankId: err.bankId,
+                loginUrl: err.loginUrl,
+            });
         }
     })();
 

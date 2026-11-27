@@ -60,7 +60,8 @@
     "web_accessible_resources": [
         {
             "resources": [
-                "bank/american_express.mjs"
+                "bank/american_express.mjs",
+                "shared/errors.mjs"
             ],
             "matches": [
                 "*://*.americanexpress.com/*"
@@ -68,7 +69,8 @@
         },
         {
             "resources": [
-                "bank/bank_of_america.mjs"
+                "bank/bank_of_america.mjs",
+                "shared/errors.mjs"
             ],
             "matches": [
                 "*://*.bankofamerica.com/*"
@@ -76,7 +78,8 @@
         },
         {
             "resources": [
-                "bank/bmo.mjs"
+                "bank/bmo.mjs",
+                "shared/errors.mjs"
             ],
             "matches": [
                 "*://*.bmo.com/*"
@@ -84,7 +87,8 @@
         },
         {
             "resources": [
-                "bank/chase.mjs"
+                "bank/chase.mjs",
+                "shared/errors.mjs"
             ],
             "matches": [
                 "*://*.chase.com/*"
@@ -92,7 +96,8 @@
         },
         {
             "resources": [
-                "bank/chime.mjs"
+                "bank/chime.mjs",
+                "shared/errors.mjs"
             ],
             "matches": [
                 "*://*.chime.com/*"
@@ -100,7 +105,8 @@
         },
         {
             "resources": [
-                "bank/citi.mjs"
+                "bank/citi.mjs",
+                "shared/errors.mjs"
             ],
             "matches": [
                 "*://*.citi.com/*"
@@ -108,7 +114,8 @@
         },
         {
             "resources": [
-                "bank/discover.mjs"
+                "bank/discover.mjs",
+                "shared/errors.mjs"
             ],
             "matches": [
                 "*://*.discover.com/*"
@@ -116,7 +123,8 @@
         },
         {
             "resources": [
-                "bank/eq_bank.mjs"
+                "bank/eq_bank.mjs",
+                "shared/errors.mjs"
             ],
             "matches": [
                 "*://*.eqbank.ca/*"
@@ -124,7 +132,8 @@
         },
         {
             "resources": [
-                "bank/fidelity.mjs"
+                "bank/fidelity.mjs",
+                "shared/errors.mjs"
             ],
             "matches": [
                 "*://*.fidelity.com/*"
@@ -132,7 +141,8 @@
         },
         {
             "resources": [
-                "bank/first_tech_fcu.mjs"
+                "bank/first_tech_fcu.mjs",
+                "shared/errors.mjs"
             ],
             "matches": [
                 "*://*.firsttechfed.com/*"
@@ -140,7 +150,8 @@
         },
         {
             "resources": [
-                "bank/hsbc_us.mjs"
+                "bank/hsbc_us.mjs",
+                "shared/errors.mjs"
             ],
             "matches": [
                 "*://*.us.hsbc.com/*"
@@ -148,7 +159,8 @@
         },
         {
             "resources": [
-                "bank/mbna_ca.mjs"
+                "bank/mbna_ca.mjs",
+                "shared/errors.mjs"
             ],
             "matches": [
                 "*://*.mbna.ca/*"
@@ -156,7 +168,8 @@
         },
         {
             "resources": [
-                "bank/paypal.mjs"
+                "bank/paypal.mjs",
+                "shared/errors.mjs"
             ],
             "matches": [
                 "*://*.paypal.com/*"
@@ -164,7 +177,8 @@
         },
         {
             "resources": [
-                "bank/questrade.mjs"
+                "bank/questrade.mjs",
+                "shared/errors.mjs"
             ],
             "matches": [
                 "*://*.questrade.com/*"
@@ -172,7 +186,8 @@
         },
         {
             "resources": [
-                "bank/simplii.mjs"
+                "bank/simplii.mjs",
+                "shared/errors.mjs"
             ],
             "matches": [
                 "*://*.simplii.com/*"
@@ -180,7 +195,8 @@
         },
         {
             "resources": [
-                "bank/sofi.mjs"
+                "bank/sofi.mjs",
+                "shared/errors.mjs"
             ],
             "matches": [
                 "*://*.sofi.com/*"
@@ -188,7 +204,8 @@
         },
         {
             "resources": [
-                "bank/tangerine.mjs"
+                "bank/tangerine.mjs",
+                "shared/errors.mjs"
             ],
             "matches": [
                 "*://*.tangerine.ca/*"
@@ -196,7 +213,8 @@
         },
         {
             "resources": [
-                "bank/td_bank.mjs"
+                "bank/td_bank.mjs",
+                "shared/errors.mjs"
             ],
             "matches": [
                 "*://*.td.com/*"
@@ -204,7 +222,8 @@
         },
         {
             "resources": [
-                "bank/td_broker.mjs"
+                "bank/td_broker.mjs",
+                "shared/errors.mjs"
             ],
             "matches": [
                 "*://webbroker.td.com/*"
@@ -212,7 +231,8 @@
         },
         {
             "resources": [
-                "bank/us_bank.mjs"
+                "bank/us_bank.mjs",
+                "shared/errors.mjs"
             ],
             "matches": [
                 "*://*.usbank.com/*"
@@ -220,7 +240,8 @@
         },
         {
             "resources": [
-                "bank/disnat.mjs"
+                "bank/disnat.mjs",
+                "shared/errors.mjs"
             ],
             "matches": [
                 "*://*.vmd.ca/*"
@@ -228,7 +249,8 @@
         },
         {
             "resources": [
-                "bank/wealthsimple.mjs"
+                "bank/wealthsimple.mjs",
+                "shared/errors.mjs"
             ],
             "matches": [
                 "*://*.wealthsimple.com/*"
@@ -236,7 +258,8 @@
         },
         {
             "resources": [
-                "bank/wise.mjs"
+                "bank/wise.mjs",
+                "shared/errors.mjs"
             ],
             "matches": [
                 "*://*.wise.com/*"

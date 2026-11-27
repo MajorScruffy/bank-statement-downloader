@@ -21,7 +21,8 @@ global.document = {
     cookie: 'XSRF-TOKEN=test-xsrf-token-value; PMData=test-pmdata-value; other=value',
 };
 
-// Import the module after setting up mocks
+// Import the modules after setting up mocks
+const { AuthRequiredError } = await import('../shared/errors.mjs');
 const bmoModule = await import('../bank/bmo.mjs');
 const { bankId, getSessionId, getProfile, getAccounts, getStatements, downloadStatement } = bmoModule;
 
@@ -74,13 +75,44 @@ describe('BMO API', () => {
             assert.strictEqual(sessionId, 'test-xsrf-token-value');
         });
 
-        it('should throw error when XSRF-TOKEN cookie is not found', () => {
+        it('should throw an auth-required error when XSRF-TOKEN cookie is not found', () => {
             const originalCookie = document.cookie;
             document.cookie = 'other=value';
 
-            assert.throws(() => getSessionId(), /XSRF-TOKEN cookie not found/);
+            assert.throws(
+                () => getSessionId(),
+                error => {
+                    assert.ok(error instanceof AuthRequiredError);
+                    assert.strictEqual(error.code, 'AUTH_REQUIRED');
+                    assert.strictEqual(error.bankId, 'bmo');
+                    assert.strictEqual(error.loginUrl, 'https://www1.bmo.com/');
+                    assert.match(error.message, /Sign in to BMO online banking/);
+                    return true;
+                }
+            );
 
             document.cookie = originalCookie;
+        });
+    });
+
+    describe('session context', () => {
+        it('should throw an auth-required error when dpopUserId is missing', async () => {
+            const originalGetItem = localStorage.getItem;
+            localStorage.getItem = () => null;
+
+            await assert.rejects(
+                () => getProfile('test-xsrf-token-value'),
+                error => {
+                    assert.ok(error instanceof AuthRequiredError);
+                    assert.strictEqual(error.code, 'AUTH_REQUIRED');
+                    assert.strictEqual(error.bankId, 'bmo');
+                    assert.strictEqual(error.loginUrl, 'https://www1.bmo.com/');
+                    assert.match(error.message, /Sign in to BMO online banking/);
+                    return true;
+                }
+            );
+
+            localStorage.getItem = originalGetItem;
         });
     });
 
@@ -662,7 +694,15 @@ describe('BMO API', () => {
                 })
             );
 
-            await assert.rejects(getProfile('test-session'), /BMO API request failed: HTTP 401/);
+            await assert.rejects(
+                getProfile('test-session'),
+                error => {
+                    assert.ok(error instanceof AuthRequiredError);
+                    assert.strictEqual(error.code, 'AUTH_REQUIRED');
+                    assert.match(error.message, /BMO session expired/);
+                    return true;
+                }
+            );
         });
 
         it('should handle network errors', async () => {
@@ -898,7 +938,15 @@ describe('BMO existing page token interface', () => {
 
     it('reports rejected business requests without automatic refresh or login', async () => {
         fetchMock.mock.mockImplementationOnce(async () => new Response('{}', { status: 401 }));
-        await assert.rejects(bmo.getProfile('session'), /BMO API request failed: HTTP 401/);
+        await assert.rejects(
+            bmo.getProfile('session'),
+            error => {
+                assert.ok(error instanceof AuthRequiredError);
+                assert.strictEqual(error.code, 'AUTH_REQUIRED');
+                assert.match(error.message, /BMO session expired/);
+                return true;
+            }
+        );
         assert.equal(fetchMock.mock.calls.length, 1);
     });
 

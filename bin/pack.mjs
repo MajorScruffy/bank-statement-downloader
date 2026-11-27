@@ -32,7 +32,8 @@ const filesToInclude = [
     'manifest.json',
     'README.md',
     'extension',
-    'bank'
+    'bank',
+    'shared'
 ];
 
 /**
