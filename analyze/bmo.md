@@ -352,8 +352,10 @@ remain explicit session errors.
 **Endpoint**: `POST /api/cdb/document-services/estatements/getEStatementsEncryptedData`
 
 **Observed UI action**: Open a checking account and select its Statements tab.
-The current request uses `acctType: "BA"` and `inquiryAccountIndex: 0`, sourced
-from the selected product's summary category and account index. It returns HTTP
+The request uses `acctType` from the selected product's `productType` (with the
+summary category as a fallback) and `inquiryAccountIndex: 0` from its account
+index. Checking/savings use `"BA"`; the observed Mastercard UI request uses
+`"MC"` even though its summary category is `"CC"`. It returns HTTP
 200 and `HdrRs.callStatus: "Success"`. The observed checking response has
 `isConsolidated: "N"`, an empty `memberAccountsList`, and an opaque `ecryptedData`
 string. Treat the historical `/banking/services/estatements/` route as superseded.
@@ -365,7 +367,10 @@ here as in the summary request, not just the historical cookie/UI headers.
 
 - `EStatementsEncryptedDataRq.HdrRq`: Standard header (same structure as API #1)
 - `EStatementsEncryptedDataRq.BodyRq`:
-  - `acctType`: Account category code (`"BA"` for bank accounts, `"CC"` for credit cards, etc.)
+  - `acctType`: Statement account code from the product's `productType`, falling
+    back to the category name. Observed values include `"BA"` for bank accounts
+    and `"MC"` for Mastercard credit cards; the enclosing category for Mastercard
+    is `"CC"`, so using the category alone yields `callStatus: "Error"`.
   - `inquiryAccountIndex`: Account index as integer (from `getMySummary` response)
 
 **Request Payload**:
@@ -576,10 +581,10 @@ The existing [BMO module](../bank/bmo.mjs) maps the retained data shapes to the
   `GetMySummaryRs.BodyRs.credential` supplies `profileId`; `customerName`, or
   `firstName` and `lastName`, supplies `profileName`.
 - Accounts are products whose `menuOptions` contains `VIEW_ESTATEMENTS`.
-  `accountId` combines the enclosing `categoryName` and `accountIndex`;
-  these also supply the statement-reference request's `acctType` and
-  `inquiryAccountIndex`. They are session-context selectors, not established
-  permanent identifiers.
+  `accountId` combines the enclosing `categoryName` and `accountIndex`.
+  The statement-reference request uses `productType` (falling back to
+  `categoryName`) as `acctType` and `accountIndex` as `inquiryAccountIndex`.
+  These are session-context selectors, not established permanent identifiers.
 - `productName` (with `ocifAccountName` as fallback) supplies `accountName`.
   The last four digits of `accountNumber`, ignoring formatting, supply
   `accountMask`. Category and product name determine the contract account type.

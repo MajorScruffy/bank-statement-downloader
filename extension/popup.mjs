@@ -146,6 +146,7 @@ function renderAccounts(accounts) {
                     } catch (error) {
                         const err = /** @type {Error} */ (error);
                         showErrorIn(statementsDiv, `Failed to load statements: ${err.message}`);
+                        console.error('Statements error:', error);
                     }
                 }
             } else {

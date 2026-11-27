@@ -344,6 +344,7 @@ export async function getAccounts(profile) {
                     accountName: product.productName || product.ocifAccountName || 'Unknown Account',
                     accountMask: accountMask,
                     accountType: mapAccountType(product.productName || '', category.categoryName || ''),
+                    statementAcctType: product.productType || category.categoryName,
                 });
             }
         }
@@ -357,16 +358,18 @@ export async function getAccounts(profile) {
  * @returns {Promise<import('./bank.types.ts').Statement[]>}
  */
 export async function getStatements(account) {
-    // Parse accountId to get category and index
+    // Parse accountId to get the category and index; BMO's own UI uses the
+    // product's productType (for example "MC" for Mastercard) as acctType.
     const [categoryName, accountIndexStr] = account.accountId.split(':');
     const accountIndex = parseInt(accountIndexStr, 10);
+    const acctType = account.statementAcctType || categoryName;
 
     // Step 1: Get encrypted data token
     const encryptedDataRequest = {
         EStatementsEncryptedDataRq: {
             HdrRq: createHeaderRequest(),
             BodyRq: {
-                acctType: categoryName,
+                acctType,
                 inquiryAccountIndex: accountIndex,
             },
         },
@@ -377,9 +380,24 @@ export async function getStatements(account) {
         encryptedDataRequest
     );
 
-    if (encryptedDataResponse.GetEStatementsEncryptedDataRs?.HdrRs?.callStatus !== 'Success') {
-        throw new Error('Failed to get encrypted statement data: ' +
-            (encryptedDataResponse.GetEStatementsEncryptedDataRs?.HdrRs?.callStatus || 'Unknown error'));
+    const responseHeader = encryptedDataResponse.GetEStatementsEncryptedDataRs?.HdrRs;
+    if (responseHeader?.callStatus !== 'Success') {
+        /** @type {Record<string, unknown>} */
+        const header = responseHeader || {};
+        const ignoredKeys = new Set([
+            'callStatus', 'hostName', 'serverDate', 'rqUID',
+            'mfaDeviceToken', 'mfaDeviceTokenExpire',
+        ]);
+        const details = Object.entries(header)
+            .filter(([key]) => !ignoredKeys.has(key))
+            .map(([key, value]) => `${key}=${String(value)}`)
+            .join(', ');
+        const status = header.callStatus ? String(header.callStatus) : 'Unknown error';
+        throw new Error(
+            `Failed to get encrypted statement data for ${acctType}:${accountIndex}: ${status}` +
+            (details ? ` (${details})` : '') +
+            '. Check that eStatements are enabled for this account in BMO online banking.'
+        );
     }
 
     // Note the typo in the API response: "ecryptedData" instead of "encryptedData"

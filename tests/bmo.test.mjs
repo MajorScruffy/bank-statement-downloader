@@ -281,6 +281,7 @@ describe('BMO API', () => {
                 accountName: 'Chequing',
                 accountMask: '1234',
                 accountType: 'Checking',
+                statementAcctType: 'BA',
             });
 
             assert.deepStrictEqual(accounts[1], {
@@ -289,6 +290,7 @@ describe('BMO API', () => {
                 accountName: 'Savings',
                 accountMask: '5678',
                 accountType: 'Savings',
+                statementAcctType: 'BA',
             });
         });
 
@@ -356,6 +358,7 @@ describe('BMO API', () => {
                                 products: [
                                     {
                                         productName: 'Credit Card',
+                                        productType: 'MC',
                                         menuOptions: 'VIEW_ESTATEMENTS',
                                         accountNumber: '9999',
                                         accountIndex: 0,
@@ -402,6 +405,7 @@ describe('BMO API', () => {
             assert.strictEqual(accounts[0].accountType, 'Checking');
             assert.strictEqual(accounts[1].accountType, 'Savings');
             assert.strictEqual(accounts[2].accountType, 'CreditCard');
+            assert.strictEqual(accounts[2].statementAcctType, 'MC');
             assert.strictEqual(accounts[3].accountType, 'Loan');
             assert.strictEqual(accounts[4].accountType, 'Investment');
         });
@@ -496,6 +500,36 @@ describe('BMO API', () => {
             // Second call: getEDocumentsJSONList
             assert.ok(calls[1].arguments[0].includes('/api/cdb/document-services/WebContentManager/getEDocumentsJSONList?encrypted_data='));
             assert.strictEqual(calls[1].arguments[1].method, 'GET');
+        });
+
+        it('should use the statement account type from the product', async () => {
+            const account = { ...mockAccount, accountId: 'CC:0', statementAcctType: 'MC' };
+            let callCount = 0;
+
+            mockFetch.mock.mockImplementation(() => {
+                callCount++;
+                if (callCount === 1) {
+                    return Promise.resolve({
+                        ok: true,
+                        json: () => Promise.resolve({
+                            GetEStatementsEncryptedDataRs: {
+                                HdrRs: { callStatus: 'Success' },
+                                BodyRs: { ecryptedData: 'synthetic-list-reference' },
+                            },
+                        }),
+                    });
+                }
+                return Promise.resolve({
+                    ok: true,
+                    json: () => Promise.resolve({ eDocuments: [] }),
+                });
+            });
+
+            await getStatements(account);
+
+            const body = JSON.parse(mockFetch.mock.calls[0].arguments[1].body);
+            assert.strictEqual(body.EStatementsEncryptedDataRq.BodyRq.acctType, 'MC');
+            assert.strictEqual(body.EStatementsEncryptedDataRq.BodyRq.inquiryAccountIndex, 0);
         });
 
         it('should handle empty statement list', async () => {

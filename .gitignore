@@ -92,5 +92,6 @@ tramp
 
 # Playwright MCP files
 .playwright-mcp/
+.playwright-mcp.json
 *.network
 *.har

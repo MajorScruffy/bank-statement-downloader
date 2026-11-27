@@ -31,6 +31,9 @@ export type Account = {
 
   /** Account type */
   accountType: AccountType;
+
+  /** BMO statement-reference account code; falls back to the category code */
+  statementAcctType?: string;
 };
 
 export type Statement = {
