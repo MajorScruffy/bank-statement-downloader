@@ -512,6 +512,84 @@ export async function downloadStatement(statement) {
 }
 
 /**
+ * List documents from BMO's Profile & Settings > Account documents archive.
+ * These are separate from the eStatements attached to individual accounts.
+ * @returns {Promise<import('./bank.types.ts').BankDocument[]>}
+ */
+export async function getDocuments() {
+    const requestBody = {
+        ListEDocRq: {
+            HdrRq: createHeaderRequest(),
+            BodyRq: {},
+        },
+    };
+
+    const response = await apiRequest(
+        'https://www1.bmo.com/api/cdb/document-services/edoc/listEDoc',
+        requestBody
+    );
+    const header = response.ListEDocRs?.HdrRs;
+    if (header?.callStatus !== 'Success') {
+        throw new Error(`Failed to get account documents: ${header?.callStatus || 'Unknown error'}`);
+    }
+
+    const list = response.ListEDocRs?.BodyRs?.eDocList || [];
+    return list.map((/** @type {any} */ doc) => ({
+        documentId: String(doc.documentIdForView || ''),
+        documentName: String(doc.documentName || 'Document'),
+        documentCategory: String(doc.documentCategory || 'Other'),
+        documentDate: String(doc.createdDate || ''),
+        accountNumber: typeof doc.accountNumber === 'string' ? doc.accountNumber : undefined,
+    })).filter((/** @type {import('./bank.types.ts').BankDocument} */ doc) => doc.documentId);
+}
+
+/**
+ * Download one document from BMO's account document archive.
+ * @param {import('./bank.types.ts').BankDocument} document
+ * @returns {Promise<Blob>}
+ */
+export async function downloadDocument(document) {
+    if (!document.documentId) {
+        throw new Error('BMO document id is missing.');
+    }
+
+    const requestBody = {
+        ViewEDocContentRq: {
+            HdrRq: createHeaderRequest(),
+            BodyRq: {
+                documentIdForView: document.documentId,
+            },
+        },
+    };
+
+    const response = await apiRequest(
+        'https://www1.bmo.com/api/cdb/document-services/edoc/viewEDocContent',
+        requestBody
+    );
+    const header = response.ViewEDocContentRs?.HdrRs;
+    if (header?.callStatus !== 'Success') {
+        throw new Error(`Failed to get document content: ${header?.callStatus || 'Unknown error'}`);
+    }
+
+    const pdfBinary = response.ViewEDocContentRs?.BodyRs?.pdfBinary;
+    if (typeof pdfBinary !== 'string' || !pdfBinary) {
+        throw new Error('BMO did not return document content.');
+    }
+
+    const binary = atob(pdfBinary);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index++) {
+        bytes[index] = binary.charCodeAt(index);
+    }
+
+    const blob = new Blob([bytes], { type: 'application/pdf' });
+    if (await blob.slice(0, 5).text() !== '%PDF-') {
+        throw new Error('BMO did not return a PDF document.');
+    }
+    return blob;
+}
+
+/**
  * Maps BMO product name and category to standard AccountType
  * @param {string} productName - Product name from API (e.g., "Chequing", "Savings", "Credit Card")
  * @param {string} categoryName - Category code from API (e.g., "BA", "CC", "LM", "IN")

@@ -8,14 +8,17 @@ plumbing, application state and presentation can change independently.
 1. **Content scripts** (`content.mjs`, `bank/*.mjs`)
    Run in the authenticated bank page. They hold the only code that reads the
    page's session artifacts and calls bank APIs. Bank modules expose the shared
-   contract from `bank/bank.types.ts`.
+   contract from `bank/bank.types.ts`. BMO implements both eStatement download
+   and the separate account-document archive; other banks continue to expose
+   statements only.
 
 2. **Background service worker** (`background.mjs`, `background-utils.mjs`)
    Owns cross-tab coordination and saving files:
    - Popup messages carry an explicit `tabId`; the worker never guesses the
      active tab.
-   - Statement PDFs are saved with `chrome.downloads.download()` to
-     `Early/<Bank>/<Account>/YYYY-MM.pdf` under the user's Downloads folder.
+   - PDFs are saved with `chrome.downloads.download()` under the user's Downloads
+     folder: `Early/<Bank>/<Account>-<Mask>/YYYY-MM.pdf` for statements and
+     `Early/<Bank>/Documents/YYYY-MM-<Category>-<Name>.pdf` for other documents.
      Blob URLs are created in the popup and revoked here when each download
      finishes, since MV3 service workers do not provide `createObjectURL`.
    - `chrome.storage.session` caches accounts and statements for 15 minutes.
@@ -28,15 +31,14 @@ plumbing, application state and presentation can change independently.
 
 3. **Popup controller** (`popup.mjs`)
    Holds a single `PopupState`, resolves the target tab, sends messages and
-   handles user actions. It has no DOM-building logic. Bulk downloads are
-   sequenced here and tracked in `PopupState.bulk` so the header and each
-   account panel can show progress.
+   handles user actions. It has no DOM-building logic. One **Download all**
+   action collects statements and documents, sequences every save, and tracks
+   progress in `PopupState.bulk`.
 
 4. **Popup view** (`popup-view.mjs`)
    Pure presentation: turns `PopupState` into DOM nodes using safe
-   `createElement`/`textContent` calls. It performs no I/O. External links from
-   `account.statementUrl` are allowed only over HTTPS. For debugging, the popup
-   can be opened as a tab with `?tabId=<bank tab id>`.
+   `createElement`/`textContent` calls. It performs no I/O. For debugging, the
+   popup can be opened as a tab with `?tabId=<bank tab id>`.
 
 ## Data flow
 

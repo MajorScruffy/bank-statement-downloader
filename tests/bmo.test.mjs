@@ -24,7 +24,10 @@ global.document = {
 // Import the modules after setting up mocks
 const { AuthRequiredError } = await import('../shared/errors.mjs');
 const bmoModule = await import('../bank/bmo.mjs');
-const { bankId, getSessionId, getProfile, getAccounts, getStatements, downloadStatement } = bmoModule;
+const {
+    bankId, getSessionId, getProfile, getAccounts, getStatements, downloadStatement,
+    getDocuments, downloadDocument,
+} = bmoModule;
 
 describe('BMO API', () => {
     beforeEach(() => {
@@ -794,6 +797,80 @@ describe('BMO API', () => {
             mockFetch.mock.mockImplementationOnce(() => Promise.reject(new Error('Network error')));
 
             await assert.rejects(getProfile('test-session'), /Network error/);
+        });
+    });
+
+    describe('account documents', () => {
+        it('lists documents from the BMO eDocument archive', async () => {
+            mockFetch.mock.mockImplementationOnce(async () => new Response(JSON.stringify({
+                ListEDocRs: {
+                    HdrRs: { callStatus: 'Success' },
+                    BodyRs: {
+                        eDocList: [{
+                            documentName: 'Tax Documents',
+                            documentCategory: 'Profile',
+                            createdDate: '2025-03-01T12:00:00.000-05:00',
+                            accountNumber: ' Profile',
+                            documentIdForView: 'synthetic-document-id',
+                        }],
+                    },
+                },
+            })));
+
+            const documents = await getDocuments();
+            assert.deepEqual(documents, [{
+                documentId: 'synthetic-document-id',
+                documentName: 'Tax Documents',
+                documentCategory: 'Profile',
+                documentDate: '2025-03-01T12:00:00.000-05:00',
+                accountNumber: ' Profile',
+            }]);
+
+            const [url, options] = mockFetch.mock.calls[0].arguments;
+            assert.equal(new URL(url).pathname, '/api/cdb/document-services/edoc/listEDoc');
+            assert.equal(options.method, 'POST');
+        });
+
+        it('downloads a document PDF from the base64 response', async () => {
+            const body = '%PDF-1.7\nsynthetic document';
+            mockFetch.mock.mockImplementationOnce(async () => new Response(JSON.stringify({
+                ViewEDocContentRs: {
+                    HdrRs: { callStatus: 'Success' },
+                    BodyRs: {
+                        pdfBinary: Buffer.from(body).toString('base64'),
+                        pdfFileName: 'synthetic.pdf',
+                    },
+                },
+            })));
+
+            const blob = await downloadDocument({
+                documentId: 'synthetic-document-id',
+                documentName: 'Tax Documents',
+                documentCategory: 'Profile',
+                documentDate: '2025-03-01T12:00:00.000-05:00',
+            });
+            assert.equal(blob.type, 'application/pdf');
+            assert.equal(await blob.text(), body);
+
+            const [url, options] = mockFetch.mock.calls[0].arguments;
+            assert.equal(new URL(url).pathname, '/api/cdb/document-services/edoc/viewEDocContent');
+            assert.equal(JSON.parse(options.body).ViewEDocContentRq.BodyRq.documentIdForView, 'synthetic-document-id');
+        });
+
+        it('rejects non-PDF document content', async () => {
+            mockFetch.mock.mockImplementationOnce(async () => new Response(JSON.stringify({
+                ViewEDocContentRs: {
+                    HdrRs: { callStatus: 'Success' },
+                    BodyRs: { pdfBinary: Buffer.from('<html>login</html>').toString('base64') },
+                },
+            })));
+
+            await assert.rejects(downloadDocument({
+                documentId: 'synthetic-document-id',
+                documentName: 'Tax Documents',
+                documentCategory: 'Profile',
+                documentDate: '2025-03-01T12:00:00.000-05:00',
+            }), /BMO did not return a PDF document/);
         });
     });
 });

@@ -18,9 +18,9 @@ This Privacy Policy describes how the **Bank Statement Downloader** browser exte
 
 The extension operates entirely **client-side** (within your browser). When you visit a supported banking website, the extension interacts directly with that website to:
 
-1.  Identify available bank statements.
-2.  Present them in an organized list.
-3.  Allow you to download them as PDF files.
+1.  Identify available bank statements and account documents.
+2.  Allow you to download them as PDF files with one button.
+3.  Save them into organized folders inside your Downloads folder.
 
 Your banking session and data never leave your browser and are never sent to our servers or any third parties.
 
@@ -29,7 +29,7 @@ Your banking session and data never leave your browser and are never sent to our
 The extension requests the following permissions to function:
 
 - **`activeTab` / `tabs`:** Required to detect when you are on a supported banking website and to interact with the page to find statements.
-- **`downloads`:** Used to save statement PDFs into `Early/<Bank>/<Account>/` inside your Downloads folder. The extension cannot read or modify your other downloads.
+- **`downloads`:** Used to save statement and document PDFs into `Early/<Bank>/` inside your Downloads folder. The extension cannot read or modify your other downloads.
 - **`storage`:** Used to save your local preferences for the extension (e.g., UI settings). No personal or financial data is stored here.
 - **Host Permissions:** Required to allow the extension to bypass Cross-Origin Resource Sharing (CORS) restrictions to download statement files from specific banking websites and external storage providers (e.g., Amazon S3).
 

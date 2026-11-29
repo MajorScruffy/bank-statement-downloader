@@ -1,4 +1,4 @@
-import type { Account, Statement } from "../bank/bank.types";
+import type { Account, BankDocument, Statement } from "../bank/bank.types";
 
 /**
  * Map message action to request and response data types
@@ -28,7 +28,15 @@ export type MessageDataMap = {
     request: { statement: Statement };
     response: string;
   };
-  saveStatement: {
+  getDocuments: {
+    request: {};
+    response: BankDocument[];
+  };
+  downloadDocument: {
+    request: { document: BankDocument };
+    response: string;
+  };
+  saveFile: {
     request: { blobUrl: string; path: string };
     response: number;
   };

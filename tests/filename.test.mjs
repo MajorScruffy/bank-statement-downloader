@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { buildStatementPath } from '../extension/filename.mjs';
+import { buildStatementPath, buildDocumentPath } from '../extension/filename.mjs';
 
 const account = {
     accountId: 'CC:0',
@@ -38,5 +38,42 @@ describe('buildStatementPath', () => {
         }, 'BMO');
 
         assert.equal(path, 'Early/BMO/Mastercard-2138/statement.pdf');
+    });
+});
+
+describe('buildDocumentPath', () => {
+    it('groups account documents under a Documents folder', () => {
+        const path = buildDocumentPath({
+            documentId: 'synthetic-id',
+            documentName: 'Tax Documents',
+            documentCategory: 'Profile',
+            documentDate: '2025-03-01T12:00:00.000-05:00',
+            accountNumber: ' Profile',
+        }, 'BMO');
+
+        assert.equal(path, 'Early/BMO/Documents/2025-03-Profile-Tax_Documents.pdf');
+    });
+
+    it('uses only the trailing account digits', () => {
+        const path = buildDocumentPath({
+            documentId: 'synthetic-id',
+            documentName: 'Account Application Form',
+            documentCategory: 'Bank Accounts',
+            documentDate: '2024-12-09T16:12:32.884-05:00',
+            accountNumber: '0000000000009318',
+        }, 'BMO');
+
+        assert.equal(path, 'Early/BMO/Documents/2024-12-Bank_Accounts-Account_Application_Form-9318.pdf');
+    });
+
+    it('falls back for an undated document with no title', () => {
+        const path = buildDocumentPath({
+            documentId: 'synthetic-id',
+            documentName: '',
+            documentCategory: '',
+            documentDate: '',
+        }, 'BMO');
+
+        assert.equal(path, 'Early/BMO/Documents/undated.pdf');
     });
 });

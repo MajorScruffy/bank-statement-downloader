@@ -164,6 +164,20 @@ async function getBankModule() {
 }
 
 /**
+ * Convert a Blob into a data URL for message passing.
+ * @param {Blob} blob
+ * @returns {Promise<string>}
+ */
+function blobToDataUrl(blob) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error('Could not read the downloaded PDF.'));
+        reader.readAsDataURL(blob);
+    });
+}
+
+/**
  * Message handler for commands from the popup
  * @param {ContentMessage} message
  * @param {chrome.runtime.MessageSender} sender
@@ -213,15 +227,35 @@ function handleMessage(message, sender, sendResponse) {
                         throw new Error('Statement is required for downloadStatement');
                     }
                     const blob = await bank.downloadStatement(message.statement);
+                    sendResponse({
+                        action: 'downloadStatement',
+                        data: await blobToDataUrl(blob),
+                    });
+                    break;
+                }
 
-                    // Convert blob to base64 for message passing
-                    const reader = new FileReader();
-                    reader.onloadend = () => {
-                        const base64data = /** @type {string} */ (reader.result);
-                        sendResponse({ action: 'downloadStatement', data: base64data });
-                    };
-                    reader.readAsDataURL(blob);
-                    return true; // Keep channel open for async response
+                case 'getDocuments': {
+                    const getDocuments = bank.getDocuments;
+                    const documents = typeof getDocuments === 'function'
+                        ? await getDocuments.call(bank)
+                        : [];
+                    sendResponse({ action: 'getDocuments', data: documents });
+                    break;
+                }
+
+                case 'downloadDocument': {
+                    if (!message.document) {
+                        throw new Error('Document is required for downloadDocument');
+                    }
+                    if (typeof bank.downloadDocument !== 'function') {
+                        throw new Error('This bank does not support account documents.');
+                    }
+                    const blob = await bank.downloadDocument(message.document);
+                    sendResponse({
+                        action: 'downloadDocument',
+                        data: await blobToDataUrl(blob),
+                    });
+                    break;
                 }
             }
         } catch (error) {

@@ -8,23 +8,13 @@
 </head>
 <body>
   <header class="header">
-    <h1>Bank statements</h1>
-    <div class="header-actions">
-      <button id="download-all-btn" class="button button-compact" type="button" data-action="download-all">Download all</button>
-      <button id="refresh-btn" class="icon-button" type="button" title="Refresh accounts" aria-label="Refresh accounts"></button>
-    </div>
+    <h1>Bank documents</h1>
+    <button id="download-all-btn" class="button button-compact" type="button" data-action="download-all">Download all</button>
   </header>
   <main id="app" aria-live="polite">
-    <div class="stack">
-      <div class="account-card skeleton-card">
-        <div class="account-row">
-          <span class="skeleton-avatar"></span>
-          <span class="account-main">
-            <span class="skeleton-line" style="width:46%"></span>
-            <span class="skeleton-line" style="width:28%"></span>
-          </span>
-        </div>
-      </div>
+    <div class="status-card">
+      <span class="status-spinner" aria-hidden="true"></span>
+      <span>Preparing your bank page…</span>
     </div>
   </main>
   <script type="module" src="popup.mjs"></script>

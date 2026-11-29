@@ -376,12 +376,32 @@ function handleMessage(message, sender, sendResponse) {
                     break;
                 }
 
-                case 'saveStatement': {
+                case 'getDocuments': {
+                    const documents = await sendMessageToContentScript(tabId, 'getDocuments', {});
+                    sendResponse({ success: true, data: documents });
+                    break;
+                }
+
+                case 'downloadDocument': {
+                    if (!message.document) {
+                        throw new Error('Document is required for downloadDocument');
+                    }
+
+                    const base64Data = await sendMessageToContentScript(
+                        tabId,
+                        'downloadDocument',
+                        { document: message.document }
+                    );
+                    sendResponse({ success: true, data: base64Data });
+                    break;
+                }
+
+                case 'saveFile': {
                     if (!message.blobUrl.startsWith('blob:')) {
-                        throw new Error('A blob URL is required for saveStatement');
+                        throw new Error('A blob URL is required for saveFile');
                     }
                     if (!message.path || message.path.includes('..') || message.path.startsWith('/')) {
-                        throw new Error('A relative statement path is required for saveStatement');
+                        throw new Error('A relative download path is required for saveFile');
                     }
 
                     /** @type {number} */

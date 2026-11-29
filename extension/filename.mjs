@@ -1,10 +1,11 @@
 /**
- * Pure helper for stable, sortable statement download paths.
+ * Pure helpers for stable, sortable download paths.
  *
  * Paths are relative to the browser's Downloads directory:
- *   Early/<Bank>/<Account>/YYYY-MM.pdf
+ *   Early/<Bank>/<Account>-<Mask>/YYYY-MM.pdf
+ *   Early/<Bank>/Documents/YYYY-MM-<Category>-<Name>.pdf
  *
- * They intentionally contain no account holder name and no exact statement day.
+ * They intentionally contain no account holder name and no exact day.
  */
 
 /** Top-level folder inside Downloads. */
@@ -12,11 +13,12 @@ const ROOT_FOLDER = 'Early';
 
 /**
  * @param {string | undefined} value
+ * @param {string} [fallback]
  * @returns {string}
  */
-function safeFilePart(value) {
+function safeFilePart(value, fallback = 'statement') {
     const cleaned = (value || '').replace(/[\\/:*?"<>|\s]+/g, '_').trim();
-    if (!cleaned || cleaned === '.' || cleaned === '..') return 'statement';
+    if (!cleaned || cleaned === '.' || cleaned === '..') return fallback;
     return cleaned;
 }
 
@@ -42,5 +44,33 @@ export function buildStatementPath(statement, bankName) {
         safeFilePart(bankName),
         safeFilePart(account),
         `${period}.pdf`,
+    ].join('/');
+}
+
+/**
+ * @param {import('../bank/bank.types.ts').BankDocument} document
+ * @param {string} bankName
+ * @returns {string}
+ */
+export function buildDocumentPath(document, bankName) {
+    const datePart = (document.documentDate || '').split('T')[0].slice(0, 7);
+    const [year, month] = datePart.split('-');
+    const period = /^\d{4}$/.test(year || '') && /^\d{2}$/.test(month || '')
+        ? `${year}-${month}`
+        : 'undated';
+
+    const accountDigits = (document.accountNumber || '').replace(/\D/g, '').slice(-4);
+    const name = [
+        period,
+        document.documentCategory,
+        document.documentName,
+        accountDigits,
+    ].filter(Boolean).join('-');
+
+    return [
+        ROOT_FOLDER,
+        safeFilePart(bankName),
+        'Documents',
+        `${safeFilePart(name, 'document')}.pdf`,
     ].join('/');
 }

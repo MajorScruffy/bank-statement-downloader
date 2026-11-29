@@ -36,8 +36,10 @@ async function parseRequiredExports() {
     let match;
     while ((match = constRegex.exec(content)) !== null) {
         const [, name, type] = match;
-        // Normalize type to lowercase for typeof comparison
+        // Normalize type to lowercase for typeof comparison. Exports typed as
+        // `... | undefined` are optional capabilities, not required members.
         const normalizedType = type.trim().toLowerCase();
+        if (normalizedType.includes('undefined')) continue;
         exports[name] = normalizedType;
     }
 

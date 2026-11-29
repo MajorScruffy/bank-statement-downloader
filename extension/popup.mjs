@@ -2,15 +2,17 @@
  * Popup controller. It owns application state and messaging; rendering lives in
  * popup-view.mjs and the bank integrations live in content scripts.
  *
+ * @typedef {import('../bank/bank.types').BankDocument} BankDocument
  * @typedef {import('../bank/bank.types').Statement} Statement
  * @typedef {import('./extension.type').ErrorDetails} ErrorDetails
  * @typedef {import('./extension.type').BackgroundErrorResponse} BackgroundErrorResponse
  * @typedef {import('./popup.type').PopupState} PopupState
- * @typedef {import('./popup.type').DownloadView} DownloadView
+ * @typedef {import('./popup.type').BulkView} BulkView
+ * @typedef {{ kind: 'statement', source: Statement, path: string } | { kind: 'document', source: BankDocument, path: string }} DownloadItem
  */
 
-import { buildStatementPath } from './filename.mjs';
-import { renderPopup, setBulkButton, setRefreshBusy } from './popup-view.mjs';
+import { buildDocumentPath, buildStatementPath } from './filename.mjs';
+import { renderPopup, setBulkButton } from './popup-view.mjs';
 
 /** @type {Record<string, string>} */
 const BANK_NAMES = {
@@ -20,9 +22,6 @@ const BANK_NAMES = {
 /** @type {PopupState} */
 const state = {
     screen: 'loading',
-    accounts: [],
-    statements: {},
-    downloads: {},
     bulk: { status: 'idle', current: 0, total: 0, failed: 0 },
     bankName: 'your bank',
 };
@@ -40,17 +39,17 @@ function render() {
     const root = document.getElementById('app');
     if (root instanceof HTMLElement) renderPopup(root, state);
 
-    const bulkButton = /** @type {HTMLButtonElement | null} */ (
+    const button = /** @type {HTMLButtonElement | null} */ (
         document.getElementById('download-all-btn')
     );
-    setBulkButton(bulkButton, state.bulk);
+    setBulkButton(button, state.bulk);
 }
 
 /**
  * Send a tab-scoped message to the background worker.
  * @template {import('./extension.type').MessageAction} A
  * @param {A} action
- * @param {import('./extension.type').MessageDataMap[A]['request'] & { forceRefresh?: boolean }} data
+ * @param {import('./extension.type').MessageDataMap[A]['request']} data
  * @returns {Promise<import('./extension.type').MessageDataMap[A]['response']>}
  */
 async function sendMessageToBackground(action, data) {
@@ -88,6 +87,15 @@ function getBankDisplayName(bankId) {
 
 /**
  * @param {unknown} error
+ * @returns {boolean}
+ */
+function isLoadError(error) {
+    const details = /** @type {Error & ErrorDetails} */ (error);
+    return details.code === 'AUTH_REQUIRED' || details.code === 'CONTENT_SCRIPT_MISSING';
+}
+
+/**
+ * @param {unknown} error
  * @returns {string}
  */
 function friendlyLoadError(error) {
@@ -95,7 +103,7 @@ function friendlyLoadError(error) {
     if (message.includes('Receiving end does not exist') || message.includes('Could not establish connection')) {
         return 'This website is not supported. Open a supported bank page, then reopen this popup.';
     }
-    return "Couldn't load accounts. Refresh the bank page or sign in, then reopen this popup.";
+    return "Couldn't load your bank. Refresh the bank page or sign in, then reopen this popup.";
 }
 
 /**
@@ -130,28 +138,6 @@ function handleLoadError(error) {
 }
 
 /**
- * @param {string} statementId
- * @param {DownloadView} view
- */
-function setDownloadStatus(statementId, view) {
-    patch({ downloads: { ...state.downloads, [statementId]: view } });
-}
-
-/**
- * @param {string} statementId
- */
-function clearDownloadStatusLater(statementId) {
-    setTimeout(() => {
-        const current = state.downloads[statementId];
-        if (!current || current.status === 'loading') return;
-
-        const downloads = { ...state.downloads };
-        delete downloads[statementId];
-        patch({ downloads });
-    }, 2200);
-}
-
-/**
  * Resolve the bank tab once per popup session. An explicit `tabId` query
  * parameter also lets the popup be opened as a tab for debugging and tests.
  */
@@ -174,180 +160,143 @@ async function resolveTargetTab() {
 }
 
 /**
- * Load statements for an account, reusing the background cache and any
- * in-flight prefetch.
- * @param {string} accountId
- * @returns {Promise<Statement[] | null>}
+ * Save a Blob through the downloads API. The background worker revokes the
+ * object URL once the download finishes.
+ * @param {Blob} blob
+ * @param {string} path
  */
-async function ensureStatements(accountId) {
-    const account = state.accounts.find(candidate => candidate.accountId === accountId);
-    if (!account) return null;
-
-    const existing = state.statements[accountId];
-    if (existing?.status === 'ready') return existing.items;
-
-    patch({
-        statements: {
-            ...state.statements,
-            [accountId]: { status: 'loading', items: [] },
-        },
-    });
-
+async function saveBlob(blob, path) {
+    const blobUrl = URL.createObjectURL(blob);
     try {
-        const statements = await sendMessageToBackground('getStatements', { account });
-        patch({
-            statements: {
-                ...state.statements,
-                [accountId]: { status: 'ready', items: statements },
-            },
-        });
-        return statements;
+        await sendMessageToBackground('saveFile', { blobUrl, path });
     } catch (error) {
-        const err = /** @type {Error & ErrorDetails} */ (error);
-        if (err.code === 'AUTH_REQUIRED' || err.code === 'CONTENT_SCRIPT_MISSING') {
-            handleLoadError(err);
-            return null;
-        }
-
-        patch({
-            statements: {
-                ...state.statements,
-                [accountId]: {
-                    status: 'error',
-                    items: [],
-                    error: { message: "Couldn't load statements.", detail: err.message },
-                },
-            },
-        });
-        console.error('Statements error:', error);
-        return null;
+        URL.revokeObjectURL(blobUrl);
+        throw error;
     }
 }
 
 /**
- * @param {Statement} statement
- * @returns {Promise<boolean>}
+ * @returns {Promise<Statement[]>}
  */
-async function downloadStatement(statement) {
-    const statementId = statement.statementId;
-    if (state.downloads[statementId]?.status === 'loading') return true;
+async function collectStatements() {
+    const accounts = await sendMessageToBackground('getAccounts', {});
+    /** @type {Statement[]} */
+    const statements = [];
 
-    setDownloadStatus(statementId, { status: 'loading' });
-
-    /** @type {string | undefined} */
-    let blobUrl;
-    try {
-        const base64Data = await sendMessageToBackground('downloadStatement', { statement });
-        const blob = await (await fetch(base64Data)).blob();
-        blobUrl = URL.createObjectURL(blob);
-
-        await sendMessageToBackground('saveStatement', {
-            blobUrl,
-            path: buildStatementPath(statement, state.bankName),
-        });
-        setDownloadStatus(statementId, { status: 'done' });
-        return true;
-    } catch (error) {
-        if (blobUrl) URL.revokeObjectURL(blobUrl);
-        const err = /** @type {Error & ErrorDetails} */ (
-            error instanceof Error ? error : new Error(String(error))
-        );
-        if (err.code === 'AUTH_REQUIRED') {
-            handleLoadError(err);
-            return false;
+    for (const account of accounts) {
+        try {
+            statements.push(...await sendMessageToBackground('getStatements', { account }));
+        } catch (error) {
+            if (isLoadError(error)) throw error;
+            console.warn('Could not load one account’s statements:', error);
         }
-        setDownloadStatus(statementId, { status: 'error', message: err.message });
-        console.error('Download error:', error);
-        return false;
-    } finally {
-        clearDownloadStatusLater(statementId);
     }
+
+    return statements;
 }
 
 /**
- * Reset the bulk button after a completed run.
+ * Reset the button after a completed run.
  */
 function resetBulkLater() {
     setTimeout(() => {
         if (state.bulk.status === 'done' || state.bulk.status === 'error') {
             patch({ bulk: { status: 'idle', current: 0, total: 0, failed: 0 } });
         }
-    }, 2500);
+    }, 3000);
 }
 
 /**
- * Download every statement for all accounts, or just one account when a
- * statement account id is supplied.
- * @param {string} [accountId]
+ * Download every statement and account document available for this page.
  */
-async function downloadAll(accountId) {
+async function downloadAll() {
     if (state.bulk.status === 'downloading') return;
-
-    const accounts = accountId
-        ? state.accounts.filter(account => account.accountId === accountId)
-        : state.accounts;
-    if (accounts.length === 0) return;
 
     patch({
         bulk: {
             status: 'downloading',
             current: 0,
-            total: accounts.length,
+            total: 0,
             failed: 0,
-            currentAccountId: accountId,
+            message: 'Finding files…',
         },
     });
 
-    /** @type {Statement[]} */
-    const collected = [];
-    for (const account of accounts) {
-        const statements = await ensureStatements(account.accountId);
-        if (statements) collected.push(...statements);
-    }
+    try {
+        const [statements, documents] = await Promise.all([
+            collectStatements(),
+            sendMessageToBackground('getDocuments', {}),
+        ]);
 
-    patch({ bulk: { ...state.bulk, status: 'downloading', total: collected.length, current: 0 } });
+        /** @type {DownloadItem[]} */
+        const items = [];
+        for (const statement of statements) {
+            items.push({
+                kind: 'statement',
+                source: statement,
+                path: buildStatementPath(statement, state.bankName),
+            });
+        }
+        for (const document of documents) {
+            items.push({
+                kind: 'document',
+                source: document,
+                path: buildDocumentPath(document, state.bankName),
+            });
+        }
 
-    if (collected.length === 0) {
+        if (items.length === 0) {
+            patch({
+                bulk: {
+                    ...state.bulk,
+                    status: 'error',
+                    message: 'No statements or documents were found for this page.',
+                },
+            });
+            resetBulkLater();
+            return;
+        }
+
+        patch({
+            bulk: { ...state.bulk, total: items.length, message: 'Downloading…' },
+        });
+
+        let failed = 0;
+        for (const [index, item] of items.entries()) {
+            try {
+                const dataUrl = item.kind === 'statement'
+                    ? await sendMessageToBackground('downloadStatement', { statement: item.source })
+                    : await sendMessageToBackground('downloadDocument', { document: item.source });
+                const blob = await (await fetch(dataUrl)).blob();
+                await saveBlob(blob, item.path);
+            } catch (error) {
+                if (isLoadError(error)) throw error;
+                failed++;
+                console.error('File download failed:', error);
+            }
+            patch({ bulk: { ...state.bulk, current: index + 1, failed } });
+        }
+
+        patch({
+            bulk: {
+                ...state.bulk,
+                status: failed > 0 ? 'error' : 'done',
+                failed,
+                message: failed > 0 ? `${failed} file${failed === 1 ? '' : 's'} could not be saved.` : undefined,
+            },
+        });
+    } catch (error) {
+        if (isLoadError(error)) handleLoadError(error);
         patch({
             bulk: {
                 ...state.bulk,
                 status: 'error',
-                current: 0,
-                total: 0,
-                message: 'No statements available',
+                message: error instanceof Error ? error.message : String(error),
             },
         });
+    } finally {
         resetBulkLater();
-        return;
     }
-
-    let failed = 0;
-    for (const [index, statement] of collected.entries()) {
-        const succeeded = await downloadStatement(statement);
-        if (!succeeded) failed++;
-        patch({ bulk: { ...state.bulk, current: index + 1, failed } });
-    }
-
-    patch({
-        bulk: {
-            ...state.bulk,
-            status: failed > 0 ? 'error' : 'done',
-            failed,
-        },
-    });
-    resetBulkLater();
-}
-
-/**
- * @param {string} statementId
- * @returns {Statement | undefined}
- */
-function findStatement(statementId) {
-    for (const view of Object.values(state.statements)) {
-        const match = view.items.find(statement => statement.statementId === statementId);
-        if (match) return match;
-    }
-    return undefined;
 }
 
 /**
@@ -359,33 +308,9 @@ function handleAppClick(event) {
     if (!(button instanceof HTMLElement)) return;
 
     switch (button.dataset.action) {
-        case 'toggle-account': {
-            const accountId = button.dataset.accountId;
-            if (!accountId) return;
-
-            const expandedAccountId = state.expandedAccountId === accountId ? undefined : accountId;
-            patch({ expandedAccountId });
-            if (expandedAccountId) void ensureStatements(accountId);
-            break;
-        }
-
-        case 'download-statement': {
-            const statementId = button.dataset.statementId;
-            if (!statementId) return;
-            const statement = findStatement(statementId);
-            if (statement) void downloadStatement(statement);
-            break;
-        }
-
         case 'download-all':
             void downloadAll();
             break;
-
-        case 'download-account': {
-            const accountId = button.dataset.accountId;
-            if (accountId) void downloadAll(accountId);
-            break;
-        }
 
         case 'sign-in':
             if (state.auth?.loginUrl) void chrome.tabs.create({ url: state.auth.loginUrl });
@@ -405,55 +330,28 @@ function handleAppClick(event) {
 }
 
 /**
- * @param {boolean} [forceRefresh]
+ * Prepare the popup for the current bank tab.
  */
-async function init(forceRefresh = false) {
-    const refreshButton = /** @type {HTMLButtonElement | null} */ (document.getElementById('refresh-btn'));
-    setRefreshBusy(refreshButton, true);
-
+async function init() {
     patch({
         screen: 'loading',
-        accounts: [],
-        statements: {},
-        downloads: {},
         bulk: { status: 'idle', current: 0, total: 0, failed: 0 },
-        expandedAccountId: undefined,
         error: undefined,
         auth: undefined,
         reloadTabId: undefined,
     });
 
     try {
-        if (forceRefresh) await sendMessageToBackground('clearCache', {});
         await resolveTargetTab();
-
-        const [accounts, bankName] = await Promise.all([
-            sendMessageToBackground('getAccounts', { forceRefresh }),
-            sendMessageToBackground('getBankName', {}),
-        ]);
-
-        patch({
-            screen: 'ready',
-            accounts,
-            bankName,
-        });
+        const bankName = await sendMessageToBackground('getBankName', {});
+        patch({ screen: 'ready', bankName });
     } catch (error) {
         handleLoadError(error);
-    } finally {
-        setRefreshBusy(refreshButton, false);
     }
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-    const refreshButton = /** @type {HTMLButtonElement | null} */ (document.getElementById('refresh-btn'));
-
     document.addEventListener('click', handleAppClick);
-    if (refreshButton) {
-        refreshButton.addEventListener('click', () => {
-            void init(true);
-        });
-    }
-
     render();
     void init();
 });

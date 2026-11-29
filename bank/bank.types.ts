@@ -50,6 +50,24 @@ export type Statement = {
   statementDate: string;
 };
 
+/** A non-statement document from the bank's document archive. */
+export type BankDocument = {
+  /** Opaque ID used by the bank to serve the PDF */
+  documentId: string;
+
+  /** Human-readable document title */
+  documentName: string;
+
+  /** Bank's document category, such as Profile or Bank Accounts */
+  documentCategory: string;
+
+  /** ISO 8601 creation date */
+  documentDate: string;
+
+  /** Account number as supplied by the bank; use only the trailing digits in filenames */
+  accountNumber?: string;
+};
+
 /** Bank identifier. This should be a unique string for each bank. Example, 'chase' for Chase bank. */
 export declare const bankId: string;
 
@@ -70,3 +88,9 @@ export declare function getStatements(account: Account): Promise<Statement[]>;
 
 /** Download a statement */
 export declare function downloadStatement(statement: Statement): Promise<Blob>;
+
+/** List non-statement documents. Banks without an archive may omit this. */
+export declare const getDocuments: (() => Promise<BankDocument[]>) | undefined;
+
+/** Download a non-statement document. Banks without an archive may omit this. */
+export declare const downloadDocument: ((document: BankDocument) => Promise<Blob>) | undefined;
