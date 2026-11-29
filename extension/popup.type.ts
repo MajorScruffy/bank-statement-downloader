@@ -10,14 +10,22 @@ export interface BulkView {
   message?: string;
 }
 
-export type PopupScreen = "loading" | "ready" | "error" | "auth" | "reload";
+export type PopupScreen =
+  | "loading"
+  | "choose-bank"
+  | "ready"
+  | "error"
+  | "auth"
+  | "reload";
 
 export interface PopupState {
   screen: PopupScreen;
   bulk: BulkView;
   error?: { message: string; detail?: string };
-  auth?: { bankName: string; message?: string; loginUrl?: string };
+  auth?: { bankId?: string; bankName: string; message?: string; loginUrl?: string };
   reloadTabId?: number;
   bankName: string;
+  bankId?: string;
   tabId?: number;
+  tabUrl?: string;
 }

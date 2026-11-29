@@ -6,6 +6,8 @@
  * @typedef {import('./popup.type').BulkView} BulkView
  */
 
+import { BANKS } from './banks.mjs';
+
 /**
  * @param {string} tag
  * @param {Record<string, any>} [options]
@@ -43,7 +45,7 @@ function el(tag, options = {}, children = []) {
 function renderLoading() {
     return el('div', { className: 'status-card' }, [
         el('span', { className: 'status-spinner', attrs: { 'aria-hidden': 'true' } }),
-        el('span', { text: 'Preparing your bank page…' }),
+        el('span', { text: 'Checking this page…' }),
     ]);
 }
 
@@ -66,6 +68,77 @@ function renderErrorPanel(message, detail) {
 }
 
 /**
+ * @param {BulkView} bulk
+ * @returns {string}
+ */
+function bulkButtonLabel(bulk) {
+    if (bulk.status === 'downloading') {
+        return bulk.total > 0 ? `${bulk.current}/${bulk.total}` : 'Preparing…';
+    }
+    if (bulk.status === 'done') return `Saved ${Math.max(0, bulk.total - bulk.failed)}`;
+    if (bulk.status === 'error') return 'Try again';
+    return 'Download all';
+}
+
+/**
+ * The header belongs to the current screen. In particular, a bank picker or a
+ * sign-in prompt must never offer a Download all action.
+ *
+ * @param {PopupState} state
+ * @returns {HTMLElement}
+ */
+function renderHeader(state) {
+    /** @type {Record<PopupState['screen'], string>} */
+    const titles = {
+        loading: 'Bank documents',
+        'choose-bank': 'Choose a bank',
+        ready: 'Bank documents',
+        auth: 'Sign in needed',
+        reload: 'Reload the bank page',
+        error: 'Bank documents',
+    };
+
+    const children = [el('h1', { text: titles[state.screen] })];
+
+    if (state.screen === 'ready') {
+        const busy = state.bulk.status === 'downloading';
+        children.push(el('button', {
+            className: `button button-compact${busy ? ' is-busy' : ''}`,
+            text: bulkButtonLabel(state.bulk),
+            attrs: {
+                type: 'button',
+                disabled: busy ? '' : undefined,
+                'aria-busy': String(busy),
+            },
+            dataset: { action: 'download-all' },
+        }));
+    }
+
+    return el('header', { className: 'header' }, children);
+}
+
+/**
+ * @returns {HTMLElement}
+ */
+function renderBankPicker() {
+    const buttons = BANKS.map(bank => el('button', {
+        className: 'button button-bank',
+        text: bank.name,
+        attrs: { type: 'button' },
+        dataset: { action: 'open-bank', bankId: bank.bankId },
+    }));
+
+    return el('section', { className: 'panel' }, [
+        el('h2', { className: 'panel-title', text: 'Open your bank' }),
+        el('p', {
+            className: 'panel-text',
+            text: 'Sign in on your bank’s website, then reopen this popup to download statements and documents.',
+        }),
+        el('div', { className: 'bank-list' }, buttons),
+    ]);
+}
+
+/**
  * @param {PopupState} state
  * @returns {HTMLElement}
  */
@@ -82,7 +155,7 @@ function renderAuthPanel(state) {
     if (auth.loginUrl) {
         children.push(el('button', {
             className: 'button button-primary',
-            text: `Open ${auth.bankName} online banking`,
+            text: `Open ${auth.bankName} sign-in page`,
             attrs: { type: 'button' },
             dataset: { action: 'sign-in' },
         }));
@@ -170,6 +243,9 @@ export function renderPopup(root, state) {
     /** @type {HTMLElement} */
     let content;
     switch (state.screen) {
+        case 'choose-bank':
+            content = renderBankPicker();
+            break;
         case 'loading':
             content = renderLoading();
             break;
@@ -191,29 +267,5 @@ export function renderPopup(root, state) {
             break;
     }
 
-    root.replaceChildren(content);
-}
-
-/**
- * @param {HTMLButtonElement | null} button
- * @param {BulkView} bulk
- */
-export function setBulkButton(button, bulk) {
-    if (!button) return;
-
-    button.disabled = bulk.status === 'downloading';
-    button.classList.toggle('is-busy', bulk.status === 'downloading');
-    button.setAttribute('aria-busy', String(bulk.status === 'downloading'));
-
-    if (bulk.status === 'downloading') {
-        button.textContent = bulk.total > 0
-            ? `${bulk.current}/${bulk.total}`
-            : 'Preparing…';
-    } else if (bulk.status === 'done') {
-        button.textContent = `Saved ${Math.max(0, bulk.total - bulk.failed)}`;
-    } else if (bulk.status === 'error') {
-        button.textContent = 'Try again';
-    } else {
-        button.textContent = 'Download all';
-    }
+    root.replaceChildren(renderHeader(state), content);
 }

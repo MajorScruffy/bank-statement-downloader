@@ -164,6 +164,77 @@ async function getBankModule() {
 }
 
 /**
+ * Build an authentication error that the popup can turn into a sign-in button.
+ * The login URL is resolved by the popup from the bank id, so the content
+ * script needs no static imports (it is loaded as a classic script in some
+ * browsers).
+ * @param {BankModule} bank
+ * @param {string} [message]
+ * @returns {Error & ErrorDetails}
+ */
+function authRequired(bank, message) {
+    const error = /** @type {Error & ErrorDetails} */ (
+        new Error(message || `Sign in to ${bank.bankName} to load your documents.`)
+    );
+    error.name = 'AuthRequiredError';
+    error.code = 'AUTH_REQUIRED';
+    error.bankId = bank.bankId;
+    return error;
+}
+
+/**
+ * Bank modules report missing sessions in their own words. Treat the common
+ * "not signed in" messages as auth errors too, so the popup can offer the
+ * bank's sign-in page instead of a generic failure.
+ * @param {unknown} error
+ * @returns {boolean}
+ */
+function looksLikeAuthError(error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return /not logged in|log in|sign in|session(?: id)?(?: is)? (?:not found|not provided|not available|unavailable|expired|missing|invalid)|cookie not found|token not found|unauthori[sz]ed|\b401\b/i.test(message);
+}
+
+/**
+ * Normalize a bank-module error for the popup. Errors unrelated to sign-in
+ * keep their original message so real failures remain visible.
+ * @param {BankModule} bank
+ * @param {unknown} error
+ * @returns {Error & ErrorDetails}
+ */
+function normalizeAuthError(bank, error) {
+    const err = error instanceof Error
+        ? error
+        : new Error(String(error));
+    const details = /** @type {Error & ErrorDetails} */ (err);
+
+    if (details.code === 'AUTH_REQUIRED') return details;
+    if (!looksLikeAuthError(err)) return details;
+    return authRequired(bank, err.message);
+}
+
+/**
+ * Verify that the current bank page has a usable session without loading any
+ * documents. Some bank modules fall back to a placeholder id when signed out,
+ * so an empty session is treated as missing too.
+ * @param {BankModule} bank
+ * @returns {Promise<void>}
+ */
+async function checkLogin(bank) {
+    /** @type {string} */
+    let sessionId;
+    try {
+        sessionId = await bank.getSessionId();
+    } catch {
+        // A bank module can only fail to read a session when there is no
+        // usable one, whatever wording it uses for the error.
+        throw authRequired(bank);
+    }
+    if (typeof sessionId !== 'string' || sessionId.trim() === '') {
+        throw authRequired(bank);
+    }
+}
+
+/**
  * Convert a Blob into a data URL for message passing.
  * @param {Blob} blob
  * @returns {Promise<string>}
@@ -185,8 +256,10 @@ function blobToDataUrl(blob) {
  */
 function handleMessage(message, sender, sendResponse) {
     (async () => {
+        /** @type {BankModule | undefined} */
+        let bank;
         try {
-            const bank = await getBankModule();
+            bank = await getBankModule();
 
             switch (message.action) {
                 case 'getBankId': {
@@ -200,13 +273,21 @@ function handleMessage(message, sender, sendResponse) {
                 }
 
                 case 'getSessionId': {
-                    const sessionId = bank.getSessionId();
+                    // EQ Bank returns a promise here; awaiting keeps the message
+                    // payload a string for every bank module.
+                    const sessionId = await bank.getSessionId();
                     sendResponse({ action: 'getSessionId', data: sessionId });
                     break;
                 }
 
+                case 'checkLogin': {
+                    await checkLogin(bank);
+                    sendResponse({ action: 'checkLogin', data: null });
+                    break;
+                }
+
                 case 'getAccounts': {
-                    const sessionId = bank.getSessionId();
+                    const sessionId = await bank.getSessionId();
                     const profile = await bank.getProfile(sessionId);
                     const accounts = await bank.getAccounts(profile);
                     sendResponse({ action: 'getAccounts', data: accounts });
@@ -259,7 +340,7 @@ function handleMessage(message, sender, sendResponse) {
                 }
             }
         } catch (error) {
-            const err = /** @type {Error & ErrorDetails} */ (error);
+            const err = bank ? normalizeAuthError(bank, error) : /** @type {Error & ErrorDetails} */ (error);
             sendResponse({
                 action: 'error',
                 error: err.message,

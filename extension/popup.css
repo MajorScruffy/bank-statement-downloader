@@ -229,6 +229,27 @@ h1 {
   background: var(--surface-hover);
 }
 
+.bank-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+}
+
+.button-bank {
+  padding: 7px 8px;
+  border-color: var(--border);
+  background: var(--surface-muted);
+  color: var(--text);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.button-bank:hover {
+  background: var(--surface-hover);
+}
+
 .button.is-busy {
   cursor: wait;
   opacity: 0.75;

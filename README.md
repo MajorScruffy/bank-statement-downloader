@@ -52,7 +52,7 @@ Bank Statement Downloader is a Chrome/Edge browser extension designed to simplif
 
 ## Sign-in required
 
-Some banks only expose statements on their authenticated online-banking pages. If the popup shows **Sign in needed**, use its button to open the bank's online banking page, sign in, then reopen the extension. For BMO, use the authenticated app at `https://www1.bmo.com/` rather than the public `bmo.com` marketing site.
+Some banks only expose statements on their authenticated online-banking pages. Open the popup on a non-bank page and it lists every supported bank with a sign-in button. On a bank page, the popup checks the session before offering **Download all**; if you are signed out, it shows **Sign in needed** with a button for that bank instead. Sign in, then reopen the popup. For BMO, use the authenticated app at `https://www1.bmo.com/` rather than the public `bmo.com` marketing site.
 
 ## License
 

@@ -12,12 +12,9 @@
  */
 
 import { buildDocumentPath, buildStatementPath } from './filename.mjs';
-import { renderPopup, setBulkButton } from './popup-view.mjs';
-
-/** @type {Record<string, string>} */
-const BANK_NAMES = {
-    bmo: 'BMO',
-};
+import { getBankLink } from './banks.mjs';
+import { createUrlPolicy } from './background-utils.mjs';
+import { renderPopup } from './popup-view.mjs';
 
 /** @type {PopupState} */
 const state = {
@@ -38,11 +35,6 @@ function patch(partial) {
 function render() {
     const root = document.getElementById('app');
     if (root instanceof HTMLElement) renderPopup(root, state);
-
-    const button = /** @type {HTMLButtonElement | null} */ (
-        document.getElementById('download-all-btn')
-    );
-    setBulkButton(button, state.bulk);
 }
 
 /**
@@ -82,7 +74,7 @@ function errorFromBackgroundResponse(response) {
  * @returns {string}
  */
 function getBankDisplayName(bankId) {
-    return bankId ? (BANK_NAMES[bankId] || bankId.toUpperCase()) : 'your bank';
+    return getBankLink(bankId)?.name ?? (bankId ? bankId.toUpperCase() : 'your bank');
 }
 
 /**
@@ -96,12 +88,21 @@ function isLoadError(error) {
 
 /**
  * @param {unknown} error
+ * @returns {boolean}
+ */
+function isUnsupportedPageError(error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return message.includes('Receiving end does not exist') ||
+        message.includes('Could not establish connection');
+}
+
+/**
+ * @param {unknown} error
  * @returns {string}
  */
 function friendlyLoadError(error) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (message.includes('Receiving end does not exist') || message.includes('Could not establish connection')) {
-        return 'This website is not supported. Open a supported bank page, then reopen this popup.';
+    if (isUnsupportedPageError(error)) {
+        return 'This website is not supported. Choose a bank below to open its sign-in page.';
     }
     return "Couldn't load your bank. Refresh the bank page or sign in, then reopen this popup.";
 }
@@ -122,11 +123,14 @@ function handleLoadError(error) {
         patch({
             screen: 'auth',
             auth: {
+                bankId: err.bankId,
                 bankName: getBankDisplayName(err.bankId),
                 message: err.message,
-                loginUrl: err.loginUrl,
+                loginUrl: err.loginUrl ?? getBankLink(err.bankId)?.loginUrl,
             },
         });
+    } else if (isUnsupportedPageError(err)) {
+        patch({ screen: 'choose-bank' });
     } else {
         patch({
             screen: 'error',
@@ -134,7 +138,9 @@ function handleLoadError(error) {
         });
     }
 
-    console.error('Popup load error:', error);
+    if (state.screen === 'error') {
+        console.error('Popup load error:', error);
+    }
 }
 
 /**
@@ -148,6 +154,7 @@ async function resolveTargetTab() {
             const tab = await chrome.tabs.get(requested);
             if (tab.id) {
                 state.tabId = tab.id;
+                state.tabUrl = tab.url;
                 return;
             }
         } catch {
@@ -157,6 +164,7 @@ async function resolveTargetTab() {
 
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     state.tabId = tab?.id;
+    state.tabUrl = tab?.url;
 }
 
 /**
@@ -312,9 +320,17 @@ function handleAppClick(event) {
             void downloadAll();
             break;
 
-        case 'sign-in':
-            if (state.auth?.loginUrl) void chrome.tabs.create({ url: state.auth.loginUrl });
+        case 'sign-in': {
+            const loginUrl = state.auth?.loginUrl ?? getBankLink(state.auth?.bankId)?.loginUrl;
+            if (loginUrl) void chrome.tabs.create({ url: loginUrl });
             break;
+        }
+
+        case 'open-bank': {
+            const bank = getBankLink(button.dataset.bankId);
+            if (bank) void chrome.tabs.create({ url: bank.loginUrl });
+            break;
+        }
 
         case 'reload-page':
             if (typeof state.reloadTabId === 'number') {
@@ -338,13 +354,28 @@ async function init() {
         bulk: { status: 'idle', current: 0, total: 0, failed: 0 },
         error: undefined,
         auth: undefined,
+        bankId: undefined,
         reloadTabId: undefined,
     });
 
     try {
         await resolveTargetTab();
-        const bankName = await sendMessageToBackground('getBankName', {});
-        patch({ screen: 'ready', bankName });
+
+        const urlPolicy = createUrlPolicy(chrome.runtime.getManifest());
+        if (!urlPolicy.isSupportedUrl(state.tabUrl)) {
+            patch({ screen: 'choose-bank' });
+            return;
+        }
+
+        const [bankId, bankName] = await Promise.all([
+            sendMessageToBackground('getBankId', {}),
+            sendMessageToBackground('getBankName', {}),
+        ]);
+
+        // Check for a usable session up front so an unauthenticated page never
+        // offers a Download all action that is guaranteed to fail.
+        await sendMessageToBackground('checkLogin', {});
+        patch({ screen: 'ready', bankId, bankName });
     } catch (error) {
         handleLoadError(error);
     }

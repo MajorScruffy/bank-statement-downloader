@@ -336,6 +336,12 @@ function handleMessage(message, sender, sendResponse) {
                     break;
                 }
 
+                case 'checkLogin': {
+                    await sendMessageToContentScript(tabId, 'checkLogin', {});
+                    sendResponse({ success: true, data: null });
+                    break;
+                }
+
                 case 'getAccounts': {
                     const accounts = await loadAccounts(tabId, message.forceRefresh === true);
                     sendResponse({ success: true, data: accounts });

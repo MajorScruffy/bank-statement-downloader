@@ -16,6 +16,10 @@ export type MessageDataMap = {
     request: {};
     response: string;
   };
+  checkLogin: {
+    request: {};
+    response: null;
+  };
   getAccounts: {
     request: { forceRefresh?: boolean };
     response: Account[];

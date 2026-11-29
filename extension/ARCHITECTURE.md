@@ -31,14 +31,18 @@ plumbing, application state and presentation can change independently.
 
 3. **Popup controller** (`popup.mjs`)
    Holds a single `PopupState`, resolves the target tab, sends messages and
-   handles user actions. It has no DOM-building logic. One **Download all**
-   action collects statements and documents, sequences every save, and tracks
-   progress in `PopupState.bulk`.
+   handles user actions. It has no DOM-building logic. On a page that is not a
+   supported bank site it shows the bank picker from `banks.mjs`; on a bank
+   page it checks the session before showing the **Download all** action, so an
+   unauthenticated page gets a sign-in button instead. Download all collects
+   statements and documents, sequences every save, and tracks progress in
+   `PopupState.bulk`.
 
 4. **Popup view** (`popup-view.mjs`)
    Pure presentation: turns `PopupState` into DOM nodes using safe
-   `createElement`/`textContent` calls. It performs no I/O. For debugging, the
-   popup can be opened as a tab with `?tabId=<bank tab id>`.
+   `createElement`/`textContent` calls. It performs no I/O, and owns the header
+   so the Download all button exists only on the ready screen. For debugging,
+   the popup can be opened as a tab with `?tabId=<bank tab id>`.
 
 ## Data flow
 
