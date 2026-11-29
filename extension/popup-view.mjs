@@ -2,6 +2,9 @@
  * Presentational layer for the popup. It has no side effects and knows nothing
  * about messaging: it turns a PopupState into DOM nodes.
  *
+ * Every screen has exactly one h1 in the header. Body content is rendered
+ * directly under it, without a nested card or a second heading.
+ *
  * @typedef {import('./popup.type').PopupState} PopupState
  * @typedef {import('./popup.type').BulkView} BulkView
  */
@@ -40,31 +43,36 @@ function el(tag, options = {}, children = []) {
 }
 
 /**
- * @returns {HTMLElement}
+ * @param {string} message
+ * @returns {HTMLElement[]}
  */
-function renderLoading() {
-    return el('div', { className: 'status-card' }, [
-        el('span', { className: 'status-spinner', attrs: { 'aria-hidden': 'true' } }),
-        el('span', { text: 'Checking this page…' }),
-    ]);
+function renderLoading(message) {
+    return [
+        el('div', { className: 'loading-line' }, [
+            el('span', { className: 'status-spinner', attrs: { 'aria-hidden': 'true' } }),
+            el('span', { text: message }),
+        ]),
+    ];
 }
 
 /**
  * @param {string} message
  * @param {string} [detail]
- * @returns {HTMLElement}
+ * @returns {HTMLElement[]}
  */
-function renderErrorPanel(message, detail) {
-    const body = el('p', { className: 'panel-text', text: message });
+function renderError(message, detail) {
+    const nodes = [
+        el('p', { className: 'panel-text panel-error-text', text: message }),
+    ];
 
-    if (!detail) {
-        return el('section', { className: 'panel panel-error' }, [body]);
+    if (detail) {
+        nodes.push(el('details', { className: 'panel-details' }, [
+            el('summary', { text: 'Technical details' }),
+            el('code', { text: detail }),
+        ]));
     }
 
-    const summary = el('summary', { text: 'Technical details' });
-    const code = el('code', { text: detail });
-    const details = el('details', { className: 'panel-details' }, [summary, code]);
-    return el('section', { className: 'panel panel-error' }, [body, details]);
+    return nodes;
 }
 
 /**
@@ -81,16 +89,15 @@ function bulkButtonLabel(bulk) {
 }
 
 /**
- * The header belongs to the current screen. In particular, a bank picker or a
- * sign-in prompt must never offer a Download all action.
- *
+ * The single heading belongs to the current screen. In particular, a bank
+ * picker or a sign-in prompt must never offer a Download all action.
  * @param {PopupState} state
  * @returns {HTMLElement}
  */
 function renderHeader(state) {
     /** @type {Record<PopupState['screen'], string>} */
     const titles = {
-        loading: 'Bank documents',
+        loading: 'Checking this page…',
         'choose-bank': 'Choose a bank',
         ready: 'Bank documents',
         auth: 'Sign in needed',
@@ -118,7 +125,7 @@ function renderHeader(state) {
 }
 
 /**
- * @returns {HTMLElement}
+ * @returns {HTMLElement[]}
  */
 function renderBankPicker() {
     const buttons = BANKS.map(bank => el('button', {
@@ -128,24 +135,22 @@ function renderBankPicker() {
         dataset: { action: 'open-bank', bankId: bank.bankId },
     }));
 
-    return el('section', { className: 'panel' }, [
-        el('h2', { className: 'panel-title', text: 'Open your bank' }),
+    return [
         el('p', {
             className: 'panel-text',
             text: 'Sign in on your bank’s website, then reopen this popup to download statements and documents.',
         }),
         el('div', { className: 'bank-list' }, buttons),
-    ]);
+    ];
 }
 
 /**
  * @param {PopupState} state
- * @returns {HTMLElement}
+ * @returns {HTMLElement[]}
  */
-function renderAuthPanel(state) {
+function renderAuth(state) {
     const auth = state.auth || { bankName: state.bankName };
-    const children = [
-        el('h2', { className: 'panel-title', text: `Sign in to ${auth.bankName}` }),
+    const nodes = [
         el('p', {
             className: 'panel-text',
             text: auth.message || `Open ${auth.bankName} online banking, sign in, then reopen this popup.`,
@@ -153,7 +158,7 @@ function renderAuthPanel(state) {
     ];
 
     if (auth.loginUrl) {
-        children.push(el('button', {
+        nodes.push(el('button', {
             className: 'button button-primary',
             text: `Open ${auth.bankName} sign-in page`,
             attrs: { type: 'button' },
@@ -161,16 +166,14 @@ function renderAuthPanel(state) {
         }));
     }
 
-    return el('section', { className: 'panel' }, children);
+    return nodes;
 }
 
 /**
- * @param {PopupState} state
- * @returns {HTMLElement}
+ * @returns {HTMLElement[]}
  */
-function renderReloadPanel(state) {
-    return el('section', { className: 'panel' }, [
-        el('h2', { className: 'panel-title', text: 'Reload this bank page' }),
+function renderReload() {
+    return [
         el('p', {
             className: 'panel-text',
             text: 'The extension was updated, or this page loaded before it was ready. Reload the page, then reopen this popup.',
@@ -181,21 +184,27 @@ function renderReloadPanel(state) {
             attrs: { type: 'button' },
             dataset: { action: 'reload-page' },
         }),
-    ]);
+    ];
 }
 
 /**
  * @param {BulkView} bulk
  * @param {string} bankName
- * @returns {HTMLElement}
+ * @returns {HTMLElement[]}
  */
-function renderBulkCard(bulk, bankName) {
-    const children = [];
+function renderBulk(bulk, bankName) {
+    /** @type {Record<BulkView['status'], string>} */
+    const titles = {
+        downloading: 'Downloading documents',
+        done: 'All done',
+        error: 'Download stopped',
+        idle: 'Ready to download',
+    };
+
+    const nodes = [el('p', { className: 'status-title', text: titles[bulk.status] })];
 
     if (bulk.status === 'downloading') {
-        const percent = bulk.total > 0 ? Math.round((bulk.current / bulk.total) * 100) : 0;
-        children.push(
-            el('h2', { className: 'status-title', text: 'Downloading documents' }),
+        nodes.push(
             el('p', {
                 className: 'status-text',
                 text: bulk.message || `${Math.max(0, bulk.current - bulk.failed)} of ${bulk.total} saved.`,
@@ -203,26 +212,24 @@ function renderBulkCard(bulk, bankName) {
             el('div', { className: 'progress-track' }, [
                 el('span', {
                     className: 'progress-fill',
-                    attrs: { style: `width:${Math.min(100, Math.max(0, percent))}%` },
+                    attrs: {
+                        style: `width:${Math.min(100, Math.max(0, bulk.total > 0 ? (bulk.current / bulk.total) * 100 : 0))}%`,
+                    },
                 }),
             ])
         );
     } else if (bulk.status === 'done') {
-        children.push(
-            el('h2', { className: 'status-title', text: 'All done' }),
-            el('p', {
-                className: 'status-text',
-                text: `Saved ${Math.max(0, bulk.total - bulk.failed)} files under Early/${bankName}/.`,
-            })
-        );
+        nodes.push(el('p', {
+            className: 'status-text',
+            text: `Saved ${Math.max(0, bulk.total - bulk.failed)} files under Early/${bankName}/.`,
+        }));
     } else if (bulk.status === 'error') {
-        children.push(
-            el('h2', { className: 'status-title', text: 'Download stopped' }),
-            el('p', { className: 'status-text', text: bulk.message || 'No files were saved.' })
-        );
+        nodes.push(el('p', {
+            className: 'status-text',
+            text: bulk.message || 'No files were saved.',
+        }));
     } else {
-        children.push(
-            el('h2', { className: 'status-title', text: 'Ready to download' }),
+        nodes.push(
             el('p', {
                 className: 'status-text',
                 text: 'Statements and account documents will be saved under your Downloads folder.',
@@ -231,7 +238,32 @@ function renderBulkCard(bulk, bankName) {
         );
     }
 
-    return el('section', { className: 'status-card' }, children);
+    return nodes;
+}
+
+/**
+ * @param {PopupState} state
+ * @returns {HTMLElement[]}
+ */
+function renderContent(state) {
+    switch (state.screen) {
+        case 'choose-bank':
+            return renderBankPicker();
+        case 'loading':
+            return renderLoading('This may take a moment.');
+        case 'auth':
+            return renderAuth(state);
+        case 'reload':
+            return renderReload();
+        case 'error':
+            return renderError(
+                state.error?.message || "Couldn't load your bank.",
+                state.error?.detail
+            );
+        case 'ready':
+        default:
+            return renderBulk(state.bulk, state.bankName);
+    }
 }
 
 /**
@@ -240,32 +272,5 @@ function renderBulkCard(bulk, bankName) {
  * @param {PopupState} state
  */
 export function renderPopup(root, state) {
-    /** @type {HTMLElement} */
-    let content;
-    switch (state.screen) {
-        case 'choose-bank':
-            content = renderBankPicker();
-            break;
-        case 'loading':
-            content = renderLoading();
-            break;
-        case 'auth':
-            content = renderAuthPanel(state);
-            break;
-        case 'reload':
-            content = renderReloadPanel(state);
-            break;
-        case 'error':
-            content = renderErrorPanel(
-                state.error?.message || "Couldn't load your bank.",
-                state.error?.detail
-            );
-            break;
-        case 'ready':
-        default:
-            content = renderBulkCard(state.bulk, state.bankName);
-            break;
-    }
-
-    root.replaceChildren(renderHeader(state), content);
+    root.replaceChildren(renderHeader(state), ...renderContent(state));
 }

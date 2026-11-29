@@ -55,7 +55,7 @@ popup.mjs --{action, tabId}--> background.mjs --{action}--> content.mjs --> bank
 
 Errors keep structured details (`AUTH_REQUIRED`, `CONTENT_SCRIPT_MISSING`,
 `bankId`, `loginUrl`, `tabId`) across every hop so the view can show a friendly
-panel without losing technical information for diagnostics.
+message without losing technical information for diagnostics.
 
 ## Tests
 

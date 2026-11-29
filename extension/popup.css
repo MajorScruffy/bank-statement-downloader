@@ -1,7 +1,6 @@
 :root {
   color-scheme: light dark;
   --bg: #ffffff;
-  --surface: #ffffff;
   --surface-muted: #f5f7fa;
   --surface-hover: #eef2f7;
   --border: #e2e7ee;
@@ -10,16 +9,12 @@
   --primary: #1a73e8;
   --primary-hover: #1557b0;
   --danger: #c9343f;
-  --danger-bg: #fff1f2;
-  --shadow: 0 1px 2px rgba(16, 24, 40, 0.06);
-  --radius: 12px;
   --radius-sm: 8px;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #11151c;
-    --surface: #171d26;
     --surface-muted: #1d2530;
     --surface-hover: #253040;
     --border: #2b3543;
@@ -28,8 +23,6 @@
     --primary: #5b9cff;
     --primary-hover: #7bb0ff;
     --danger: #ff7a85;
-    --danger-bg: #34181c;
-    --shadow: none;
   }
 }
 
@@ -62,7 +55,7 @@ button:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 16px;
+  margin-bottom: 12px;
 }
 
 h1 {
@@ -72,33 +65,27 @@ h1 {
   letter-spacing: -0.01em;
 }
 
-.status-card {
+.loading-line {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 18px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--shadow);
-}
-
-.status-card:has(.status-spinner) {
-  flex-direction: row;
   align-items: center;
+  gap: 8px;
   color: var(--text-muted);
 }
 
 .status-title {
-  margin: 0;
-  font-size: 16px;
+  margin: 0 0 8px;
+  font-size: 14px;
   font-weight: 650;
 }
 
 .status-text {
-  margin: 0;
+  margin: 0 0 8px;
   color: var(--text-muted);
+}
+
+.status-text:last-child,
+.status-hint:last-child {
+  margin-bottom: 0;
 }
 
 .status-hint {
@@ -127,7 +114,7 @@ h1 {
 .progress-track {
   width: 100%;
   height: 6px;
-  margin-top: 6px;
+  margin-top: 8px;
   overflow: hidden;
   border-radius: 999px;
   background: var(--surface-muted);
@@ -141,40 +128,18 @@ h1 {
   transition: width 0.2s ease;
 }
 
-.panel {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 18px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--shadow);
-}
-
-.panel-error {
-  border-color: color-mix(in srgb, var(--danger) 30%, var(--border));
-  background: var(--danger-bg);
-}
-
-.panel-title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 650;
-}
-
 .panel-text {
-  margin: 0;
-  color: var(--text-muted);
-}
-
-.panel-text:first-child {
+  margin: 0 0 12px;
   color: var(--text);
 }
 
+.panel-error-text {
+  color: var(--danger);
+  font-weight: 600;
+}
+
 .panel-details {
-  width: 100%;
+  margin-top: 12px;
   color: var(--text-muted);
   font-size: 12px;
 }
@@ -234,6 +199,7 @@ h1 {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
   width: 100%;
+  margin-top: 4px;
 }
 
 .button-bank {
