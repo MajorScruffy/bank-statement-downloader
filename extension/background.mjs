@@ -29,6 +29,21 @@ const cache = createCacheStore();
 const inFlight = createInFlight();
 const urlPolicy = createUrlPolicy(chrome.runtime.getManifest());
 
+/** @type {Map<number, string>} Blob URLs waiting for their download to finish. */
+const blobUrls = new Map();
+
+if (chrome.downloads?.onChanged) {
+    chrome.downloads.onChanged.addListener(delta => {
+        if (!delta.state || delta.state.current === 'in_progress') return;
+
+        const blobUrl = blobUrls.get(delta.id);
+        if (blobUrl) {
+            URL.revokeObjectURL(blobUrl);
+            blobUrls.delete(delta.id);
+        }
+    });
+}
+
 /**
  * Check whether an error means the tab has no injected content script.
  * @param {unknown} error
@@ -358,6 +373,33 @@ function handleMessage(message, sender, sendResponse) {
                         { statement: message.statement }
                     );
                     sendResponse({ success: true, data: base64Data });
+                    break;
+                }
+
+                case 'saveStatement': {
+                    if (!message.blobUrl.startsWith('blob:')) {
+                        throw new Error('A blob URL is required for saveStatement');
+                    }
+                    if (!message.path || message.path.includes('..') || message.path.startsWith('/')) {
+                        throw new Error('A relative statement path is required for saveStatement');
+                    }
+
+                    /** @type {number} */
+                    let downloadId;
+                    try {
+                        downloadId = await chrome.downloads.download({
+                            url: message.blobUrl,
+                            filename: message.path,
+                            conflictAction: 'uniquify',
+                            saveAs: false,
+                        });
+                    } catch (error) {
+                        URL.revokeObjectURL(message.blobUrl);
+                        throw error;
+                    }
+
+                    blobUrls.set(downloadId, message.blobUrl);
+                    sendResponse({ success: true, data: downloadId });
                     break;
                 }
 

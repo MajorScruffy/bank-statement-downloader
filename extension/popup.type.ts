@@ -38,6 +38,5 @@ export interface PopupState {
   auth?: { bankName: string; message?: string; loginUrl?: string };
   reloadTabId?: number;
   bankName: string;
-  profileName: string;
   tabId?: number;
 }

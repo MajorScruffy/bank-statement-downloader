@@ -28,6 +28,10 @@ export type MessageDataMap = {
     request: { statement: Statement };
     response: string;
   };
+  saveStatement: {
+    request: { blobUrl: string; path: string };
+    response: number;
+  };
   clearCache: {
     request: {};
     response: null;

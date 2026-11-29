@@ -5,6 +5,7 @@
     "description": "Browser extension to easily download bank statements",
     "permissions": [
         "activeTab",
+        "downloads",
         "storage",
         "tabs"
     ],

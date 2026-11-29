@@ -11,9 +11,13 @@ plumbing, application state and presentation can change independently.
    contract from `bank/bank.types.ts`.
 
 2. **Background service worker** (`background.mjs`, `background-utils.mjs`)
-   Owns cross-tab coordination:
+   Owns cross-tab coordination and saving files:
    - Popup messages carry an explicit `tabId`; the worker never guesses the
      active tab.
+   - Statement PDFs are saved with `chrome.downloads.download()` to
+     `Early/<Bank>/<Account>/YYYY-MM.pdf` under the user's Downloads folder.
+     Blob URLs are created in the popup and revoked here when each download
+     finishes, since MV3 service workers do not provide `createObjectURL`.
    - `chrome.storage.session` caches accounts and statements for 15 minutes.
      Session tokens are hashed for cache keys and stripped from cached payloads,
      then restored from the live content script on read.

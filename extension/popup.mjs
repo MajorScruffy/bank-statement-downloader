@@ -9,6 +9,7 @@
  * @typedef {import('./popup.type').DownloadView} DownloadView
  */
 
+import { buildStatementPath } from './filename.mjs';
 import { renderPopup, setBulkButton, setRefreshBusy } from './popup-view.mjs';
 
 /** @type {Record<string, string>} */
@@ -24,7 +25,6 @@ const state = {
     downloads: {},
     bulk: { status: 'idle', current: 0, total: 0, failed: 0 },
     bankName: 'your bank',
-    profileName: '',
 };
 
 /**
@@ -127,45 +127,6 @@ function handleLoadError(error) {
     }
 
     console.error('Popup load error:', error);
-}
-
-/**
- * @param {Blob} blob
- * @param {string} filename
- */
-function triggerDownload(blob, filename) {
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = filename;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    URL.revokeObjectURL(url);
-}
-
-/**
- * @param {string} value
- * @returns {string}
- */
-function safeFilePart(value) {
-    return value.replace(/[\\/:*?"<>|]+/g, '_').trim() || 'statement';
-}
-
-/**
- * @param {Statement} statement
- * @returns {string}
- */
-function buildFilename(statement) {
-    const profileName = statement.account.profile.profileName || state.profileName;
-    const shortName = profileName.includes('@') ? profileName.split('@')[0] : profileName;
-    return [
-        statement.statementDate.split('T')[0],
-        state.bankName,
-        shortName,
-        statement.account.accountName,
-        statement.account.accountMask,
-    ].map(safeFilePart).join('_') + '.pdf';
 }
 
 /**
@@ -273,14 +234,21 @@ async function downloadStatement(statement) {
 
     setDownloadStatus(statementId, { status: 'loading' });
 
+    /** @type {string | undefined} */
+    let blobUrl;
     try {
         const base64Data = await sendMessageToBackground('downloadStatement', { statement });
-        const response = await fetch(base64Data);
-        const blob = await response.blob();
-        triggerDownload(blob, buildFilename(statement));
+        const blob = await (await fetch(base64Data)).blob();
+        blobUrl = URL.createObjectURL(blob);
+
+        await sendMessageToBackground('saveStatement', {
+            blobUrl,
+            path: buildStatementPath(statement, state.bankName),
+        });
         setDownloadStatus(statementId, { status: 'done' });
         return true;
     } catch (error) {
+        if (blobUrl) URL.revokeObjectURL(blobUrl);
         const err = /** @type {Error & ErrorDetails} */ (
             error instanceof Error ? error : new Error(String(error))
         );
@@ -468,7 +436,6 @@ async function init(forceRefresh = false) {
             screen: 'ready',
             accounts,
             bankName,
-            profileName: accounts[0]?.profile.profileName || '',
         });
     } catch (error) {
         handleLoadError(error);

@@ -29,6 +29,7 @@ Your banking session and data never leave your browser and are never sent to our
 The extension requests the following permissions to function:
 
 - **`activeTab` / `tabs`:** Required to detect when you are on a supported banking website and to interact with the page to find statements.
+- **`downloads`:** Used to save statement PDFs into `Early/<Bank>/<Account>/` inside your Downloads folder. The extension cannot read or modify your other downloads.
 - **`storage`:** Used to save your local preferences for the extension (e.g., UI settings). No personal or financial data is stored here.
 - **Host Permissions:** Required to allow the extension to bypass Cross-Origin Resource Sharing (CORS) restrictions to download statement files from specific banking websites and external storage providers (e.g., Amazon S3).
 
