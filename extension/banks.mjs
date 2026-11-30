@@ -46,3 +46,14 @@ const byId = new Map(BANKS.map(bank => [bank.bankId, bank]));
 export function getBankLink(bankId) {
     return bankId ? byId.get(bankId) : undefined;
 }
+
+/**
+ * Resolve the sign-in URL for an auth error. Every bank uses this same lookup,
+ * so the picker and the signed-out prompt cannot drift apart.
+ * @param {string | undefined} bankId
+ * @param {string | undefined} [providedUrl]
+ * @returns {string | undefined}
+ */
+export function getSignInUrl(bankId, providedUrl) {
+    return providedUrl ?? getBankLink(bankId)?.loginUrl;
+}

@@ -11,6 +11,7 @@ This file is the entry point for agents and defines the durable principles they 
 - **Prefer small, reversible changes.** Make focused edits that preserve existing behavior unless the task explicitly requires broader architectural work.
 - **Keep dependency scopes separate.** Run repository commands from the repository root and use `npm ci` when root dependencies need restoring. Skill-local dependencies are installed separately in their skill folders.
 - **Verify with evidence.** Run checks relevant to the change and report the checks actually run. Use `npm run check` after code changes, and use `npm run test` when behavior or tests change. Report failures explicitly and never treat incomplete or skipped checks as passing.
+- **Use the established Chrome check path.** For real extension checks, use the existing Playwright-controlled Chrome session with the unpacked extension loaded. Target a specific bank tab through the popup's `?tabId=` URL when the toolbar popup is too ephemeral, reload both the extension and the bank page after source changes, and treat direct message or API calls as diagnostics rather than acceptance. Keep command sequences in `docs/extension-validation.md`.
 - **Separate user and agent documentation.** Keep `README.md` focused on the product and its users. Use `AGENTS.md` for agent principles and links to technical guidance in `docs/`. Do not add agent workflow or skill introductions to `README.md`.
 - **Maintain ordered data deterministically.** Keep sorted lists sorted, especially manifest host permissions, match patterns, and web-accessible resource arrays.
 
@@ -19,7 +20,7 @@ This file is the entry point for agents and defines the durable principles they 
 - [Bank Development Workflow](docs/bank-development.md) - From an authenticated session and network evidence to implementation and real-download validation.
 - [Bank Analysis Format](docs/bank-analysis-format.md) - Required report content, evidence standards, and redaction rules.
 - [Extension Architecture](docs/architecture.md) - Components, message flow, and caching.
-- [Extension Validation Workflow](docs/extension-validation.md) - Standalone toolbar-popup and real-download acceptance checks for a scoped bank/account flow.
+- [Extension Validation Workflow](docs/extension-validation.md) - Playwright/Chrome popup checks, popup tab targeting, and real-download acceptance for a scoped bank/account flow.
 
 ## Important paths
 

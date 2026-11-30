@@ -77,7 +77,10 @@ export declare const bankName: string;
 /** Get the current session ID */
 export declare function getSessionId(): string;
 
-/** Get the current profile */
+/**
+ * Get the current profile. The extension also uses this as the common
+ * authenticated-session check: a session id alone can exist while signed out.
+ */
 export declare function getProfile(sessionId: string): Promise<Profile>;
 
 /** Get accounts for the bank */

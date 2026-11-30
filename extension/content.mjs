@@ -191,7 +191,18 @@ function authRequired(bank, message) {
  */
 function looksLikeAuthError(error) {
     const message = error instanceof Error ? error.message : String(error);
-    return /not logged in|log in|sign in|session(?: id)?(?: is)? (?:not found|not provided|not available|unavailable|expired|missing|invalid)|cookie not found|token not found|unauthori[sz]ed|\b401\b/i.test(message);
+    return /not logged in|logged in|log in|sign in|signed out|session(?: id)?(?: is)? (?:not found|not provided|not available|unavailable|expired|missing|invalid|required)|cookie not found|token not found|no authorization token|unauthori[sz]ed|\b401\b/i.test(message);
+}
+
+/**
+ * Recognize both structured bank-module errors and plain errors whose message
+ * says the session is missing or no longer authorized.
+ * @param {unknown} error
+ * @returns {boolean}
+ */
+function isAuthError(error) {
+    const details = /** @type {Partial<ErrorDetails> | null} */ (error);
+    return details?.code === 'AUTH_REQUIRED' || looksLikeAuthError(error);
 }
 
 /**
@@ -205,17 +216,16 @@ function normalizeAuthError(bank, error) {
     const err = error instanceof Error
         ? error
         : new Error(String(error));
-    const details = /** @type {Error & ErrorDetails} */ (err);
 
-    if (details.code === 'AUTH_REQUIRED') return details;
-    if (!looksLikeAuthError(err)) return details;
-    return authRequired(bank, err.message);
+    if (isAuthError(err)) return authRequired(bank, err.message);
+    return /** @type {Error & ErrorDetails} */ (err);
 }
 
 /**
  * Verify that the current bank page has a usable session without loading any
- * documents. Some bank modules fall back to a placeholder id when signed out,
- * so an empty session is treated as missing too.
+ * documents. A session id alone is not enough: some banks expose a cookie or a
+ * placeholder id even when signed out. Asking the bank for its profile applies
+ * the same authenticated-session check to every integration.
  * @param {BankModule} bank
  * @returns {Promise<void>}
  */
@@ -231,6 +241,13 @@ async function checkLogin(bank) {
     }
     if (typeof sessionId !== 'string' || sessionId.trim() === '') {
         throw authRequired(bank);
+    }
+
+    try {
+        await bank.getProfile(sessionId);
+    } catch (error) {
+        if (isAuthError(error)) throw authRequired(bank);
+        throw error;
     }
 }
 

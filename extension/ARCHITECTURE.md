@@ -34,9 +34,11 @@ plumbing, application state and presentation can change independently.
    handles user actions. It has no DOM-building logic. On a page that is not a
    supported bank site it shows the bank picker from `banks.mjs`; on a bank
    page it checks the session before showing the **Download all** action, so an
-   unauthenticated page gets a sign-in button instead. Download all collects
-   statements and documents, sequences every save, and tracks progress in
-   `PopupState.bulk`.
+   unauthenticated page gets a sign-in button instead. The check is shared by
+   every bank: a usable session id must also load the bank's profile. The
+   sign-in URL always comes from the bank catalog in `banks.mjs`. Download all
+   collects statements and documents, sequences every save, and tracks progress
+   in `PopupState.bulk`.
 
 4. **Popup view** (`popup-view.mjs`)
    Pure presentation: turns `PopupState` into DOM nodes using safe
@@ -54,8 +56,9 @@ popup.mjs --{action, tabId}--> background.mjs --{action}--> content.mjs --> bank
 ```
 
 Errors keep structured details (`AUTH_REQUIRED`, `CONTENT_SCRIPT_MISSING`,
-`bankId`, `loginUrl`, `tabId`) across every hop so the view can show a friendly
-message without losing technical information for diagnostics.
+`bankId`, `tabId`) across every hop so the view can show a friendly message
+without losing technical information for diagnostics. The popup resolves the
+sign-in URL from `bankId` using the bank catalog.
 
 ## Tests
 

@@ -8,7 +8,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { BANKS, getBankLink } from '../extension/banks.mjs';
+import { BANKS, getBankLink, getSignInUrl } from '../extension/banks.mjs';
 
 const projectRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -59,5 +59,15 @@ describe('Bank picker links', () => {
         assert.equal(getBankLink('bmo')?.name, 'BMO');
         assert.equal(getBankLink('unknown'), undefined);
         assert.equal(getBankLink(undefined), undefined);
+    });
+
+    it('resolves the same sign-in URL for the picker and signed-out prompt', () => {
+        for (const bank of BANKS) {
+            assert.equal(getSignInUrl(bank.bankId), bank.loginUrl);
+        }
+
+        assert.equal(getSignInUrl('bmo'), 'https://www1.bmo.com/');
+        assert.equal(getSignInUrl('bmo', 'https://example.com/sign-in'), 'https://example.com/sign-in');
+        assert.equal(getSignInUrl(undefined), undefined);
     });
 });

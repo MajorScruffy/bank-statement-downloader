@@ -88,7 +88,6 @@ describe('BMO API', () => {
                     assert.ok(error instanceof AuthRequiredError);
                     assert.strictEqual(error.code, 'AUTH_REQUIRED');
                     assert.strictEqual(error.bankId, 'bmo');
-                    assert.strictEqual(error.loginUrl, 'https://www1.bmo.com/');
                     assert.match(error.message, /Sign in to BMO online banking/);
                     return true;
                 }
@@ -109,7 +108,6 @@ describe('BMO API', () => {
                     assert.ok(error instanceof AuthRequiredError);
                     assert.strictEqual(error.code, 'AUTH_REQUIRED');
                     assert.strictEqual(error.bankId, 'bmo');
-                    assert.strictEqual(error.loginUrl, 'https://www1.bmo.com/');
                     assert.match(error.message, /Sign in to BMO online banking/);
                     return true;
                 }

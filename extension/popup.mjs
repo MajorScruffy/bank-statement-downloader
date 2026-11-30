@@ -12,7 +12,7 @@
  */
 
 import { buildDocumentPath, buildStatementPath } from './filename.mjs';
-import { getBankLink } from './banks.mjs';
+import { getBankLink, getSignInUrl } from './banks.mjs';
 import { createUrlPolicy } from './background-utils.mjs';
 import { renderPopup } from './popup-view.mjs';
 
@@ -126,7 +126,7 @@ function handleLoadError(error) {
                 bankId: err.bankId,
                 bankName: getBankDisplayName(err.bankId),
                 message: err.message,
-                loginUrl: err.loginUrl ?? getBankLink(err.bankId)?.loginUrl,
+                loginUrl: getSignInUrl(err.bankId, err.loginUrl),
             },
         });
     } else if (isUnsupportedPageError(err)) {
@@ -321,7 +321,7 @@ function handleAppClick(event) {
             break;
 
         case 'sign-in': {
-            const loginUrl = state.auth?.loginUrl ?? getBankLink(state.auth?.bankId)?.loginUrl;
+            const loginUrl = getSignInUrl(state.auth?.bankId, state.auth?.loginUrl);
             if (loginUrl) void chrome.tabs.create({ url: loginUrl });
             break;
         }

@@ -6,16 +6,14 @@ export const bankId = 'bmo';
 /** @type {string} */
 export const bankName = 'BMO';
 
-/** @type {string} */
-const LOGIN_URL = 'https://www1.bmo.com/';
-
 /**
- * Build an authentication error that includes the BMO sign-in URL.
+ * Build the shared authentication error. The popup resolves the sign-in URL
+ * from the bank catalog, just as it does for every other bank.
  * @param {string} message
  * @returns {AuthRequiredError}
  */
 function authRequired(message) {
-    return new AuthRequiredError(message, { bankId, loginUrl: LOGIN_URL });
+    return new AuthRequiredError(message, { bankId });
 }
 
 function sessionContext() {

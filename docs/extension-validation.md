@@ -2,20 +2,24 @@
 
 Use this standalone workflow to determine whether the actual extension works for
 an explicitly scoped bank/account flow: open an authenticated bank page, use the
-real toolbar popup, inspect its UI, and verify the resulting downloaded document.
-It requires no development, code changes, unit tests, or new bank API analysis.
-It also serves as the final acceptance step of the
+extension's real popup UI, inspect its UI, and verify the resulting downloaded
+document. It requires no development, code changes, unit tests, or new bank API
+analysis. It also serves as the final acceptance step of the
 [Bank Development Workflow](bank-development.md).
 
-Follow the [repository principles](../AGENTS.md). Use the
-[Chrome extension control skill](../.agents/skills/chrome-extension-control/SKILL.md)
-for browser setup, extension loading, toolbar actions, and inspection commands;
-use the pinned CLI reference linked there for command syntax. This document
-defines acceptance evidence, not tool- or platform-specific procedures.
+Follow the [repository principles](../AGENTS.md). For real checks, use the
+existing Playwright-controlled Chrome session with the unpacked extension
+loaded. Use the [Chrome extension control skill](../.agents/skills/chrome-extension-control/SKILL.md)
+only when a dedicated persistent profile, extension loading, or an operation
+unavailable in Playwright is needed; do not install its CLI just to repeat a
+check Playwright already supports. Read extension IDs and tab IDs from the
+browser rather than hard-coding them. This document defines the established
+Chrome path and acceptance evidence, not exhaustive command syntax.
 
 The agent performs the checks below, compares observations with the bank's UI and
-expected behavior, and determines the scoped outcome; skills provide operations
-and evidence, not the final verdict. The user handles authentication and consent.
+expected behavior, and determines the scoped outcome; browser tools provide
+operations and evidence, not the final verdict. The user handles authentication
+and consent.
 
 ## 1. Define the scope and confirm access
 
@@ -46,16 +50,20 @@ failure is not proof of an extension bug.
 
 ## 2. Open the actual popup and refresh accounts
 
-Verify that the intended extension is loaded using the browser skill. Reload it
-only when needed, such as after source changes. After a reload, reopen the popup;
-reload existing bank pages when current content scripts need to be injected, and
-reconfirm authentication. Unchanged installations do not need a reload for every
-validation.
+Verify that the intended extension is loaded from the browser, for example from
+the loaded service worker URL or `chrome://extensions`. Reload the unpacked
+extension from `chrome://extensions` when needed, such as after source changes;
+then reload the bank page so current content scripts are injected again, reload
+any already-open popup tab, and reconfirm authentication. Unchanged installations
+do not need a reload for every validation.
 
-Keep the intended bank tab active and open the extension's real toolbar action.
-Do not open the popup's extension URL as an ordinary tab: that changes the active
-tab context used to select the bank. Keep the bank tab active while interacting
-with the popup.
+Prefer the real toolbar action when it stays open long enough to inspect. In
+Playwright the toolbar popup can be ephemeral, so opening the extension's actual
+popup page as a tab is an accepted way to get a stable UI: use
+`chrome-extension://<extension-id>/extension/popup.html?tabId=<target-tab-id>`
+with IDs read from the browser. The `tabId` query parameter explicitly targets
+the bank tab, so the bank tab does not need to remain active. Confirm the popup
+header shows the expected bank before interacting with it.
 
 Once the initial load finishes, click the header refresh icon titled
 **Refresh accounts**. Wait for refresh to finish and the button to become enabled
@@ -132,11 +140,12 @@ Keep PDFs, expected values, and raw diagnostics private and outside the reposito
 Assign outcomes to the checks actually attempted and state the overall scope:
 
 - **PASS:** all checks required by the stated scope have evidence of correct
-  behavior. A **PDF-download E2E PASS** requires the real toolbar flow, refreshed
-  account mapping, statement listing, the new completed download attributable to
-  the selected row, local parsing/in-memory rendering, and required text matches
-  consistent with the selected account/group and period. It covers only the
-  exercised flow, not visual layout or completeness.
+  behavior. A **PDF-download E2E PASS** requires the real popup flow (toolbar
+  action or explicit-tab popup page), refreshed account mapping, statement
+  listing, the new completed download attributable to the selected row, local
+  parsing/in-memory rendering, and required text matches consistent with the
+  selected account/group and period. It covers only the exercised flow, not
+  visual layout or completeness.
 - **FAIL:** observed extension behavior contradicts the scoped expectation, such
   as wrong account mapping, missing available statements, an extension download
   failure, or an unreadable or mismatched downloaded document. State the failed
@@ -163,7 +172,7 @@ Use a concise sanitized result in the task response, for example this template:
 
 ```text
 Scope: <bank>; <supported account type/flow>; account A; statement A
-Checks: authenticated page <result>; real toolbar + refresh <result>;
+Checks: authenticated page <result>; real popup + refresh <result>;
         account mapping <result>; statement dates/order/availability <result>
 Download evidence: <new completed download correlated with the popup click, or gap>;
                    bytes=<count or not obtained>; local parser/renderer=<tool>;
@@ -184,9 +193,10 @@ artifacts when no longer needed; do not clear the user's profile or downloads.
 
 ## On discrepancies: targeted diagnostics
 
-Diagnostics are not a prerequisite for a normal quick check. Use the browser
-skill and its pinned CLI reference for commands, and the
-[architecture](architecture.md) to locate the relevant component:
+Diagnostics are not a prerequisite for a normal quick check. Use Playwright in
+the existing Chrome session, with the Chrome extension control skill only if its
+extra operations are needed, and the [architecture](architecture.md) to locate
+the relevant component:
 
 - **Popup:** inspect the actual popup's UI, errors, and console to distinguish
   rendering or click handling from a failed response. A transient success status
@@ -196,16 +206,16 @@ skill and its pinned CLI reference for commands, and the
   account/session association, and bank API errors.
 - **Extension service worker:** inspect message routing, cache behavior, and
   worker-side errors. The `requestFetch` route issues requests in the worker, so
-  they may not appear in the bank tab's network list. The pinned CLI's network
-  tools are page-scoped; do not assume they accept `--serviceWorkerId`. Use the
-  worker's Chrome DevTools target if worker network details are needed.
+  they may not appear in the bank tab's page-scoped network list. Use the worker's
+  Chrome DevTools target if worker network details are needed.
 - **File/download:** distinguish a failed API response or document transformation
   from a browser save failure, then inspect the exact downloaded file locally.
 
 Keep inspection targeted and retain only sanitized findings. Main-world page
-evaluation does not run in the content script's isolated world. Direct bank-module
-or API invocation can help diagnose a discrepancy but bypasses the actual
-extension flow and cannot replace its acceptance evidence.
+evaluation does not run in the content script's isolated world. Calling
+`chrome.tabs.sendMessage` from the worker, invoking bank modules directly, or
+calling bank APIs directly can help diagnose a discrepancy but bypasses the
+actual popup flow and cannot replace its acceptance evidence.
 
 If new or unknown bank/API behavior requires implementation work, hand off to
 the relevant stages of the [Bank Development Workflow](bank-development.md).

@@ -1,9 +1,10 @@
 /**
  * Error raised when a bank page cannot provide an authenticated session.
  *
- * The extension uses the structured fields to show a sign-in prompt instead of
- * exposing an internal error string. Bank modules stay responsible for their
- * own session details; this module only carries the error across messaging.
+ * The extension uses the structured bank id to resolve the shared sign-in URL
+ * and show a prompt instead of exposing an internal error string. Bank modules
+ * stay responsible for their own session details; this module only carries the
+ * error across messaging.
  */
 export class AuthRequiredError extends Error {
     /**
